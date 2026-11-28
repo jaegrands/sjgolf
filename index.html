@@ -2,6 +2,7 @@
 <!-- Sam Joyce Golf Day build (V1 database) - Rowville Lakes Golf Course scoring app. One file, plain JavaScript, no build step.
 Consolidated from the whole V2 development chat (27 Nov 2026).
 Updated 28 Nov 2026: the aerial scale length is typed in (any length in metres), not only 100 m or 150 m. Leaderboard tiles open hole-by-hole scorecards.
+Updated 29 Nov 2026: events by year (2026 results are kept; add 2027 on the Groups tab), RSVP ticks on the Players tab, a random Group builder (ranking rules, 2 members per group, balanced handicaps) and a Replace / Swap panel on each group.
 DATABASE: https://sam-joyce-golf-tournament-default-rtdb.asia-southeast1.firebasedatabase.app/  (Firebase Realtime Database, REST, 5 second polling)
   Rules to publish: groups, players and holes each need ".read": true and ".write": true.
   /groups  name, players[], pids[], rk[] ranks, mb[] member flags, wn[] previous-win years, pin, h1..h18, np, ld
@@ -70,6 +71,7 @@ select,input{width:100%;box-sizing:border-box;padding:12px;margin:6px 0;border:1
 .sct td{padding:5px 4px;text-align:center;border-top:1px solid var(--ln)}.sct td:first-child{font-weight:700}
 .sct td.dv{text-align:left;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mu)}
 .sct tr.sub td{font-weight:700;border-top:2px solid var(--ln)}.sct td.sb{color:var(--ac);font-weight:700}.sct td.sw{color:var(--hl);font-weight:700}
+.pcb{padding:6px 10px;font-size:14px}
 </style></head>
 <body><svg class="bg" aria-hidden="true"><defs>
 <symbol id="bl" viewBox="0 0 32 32"><circle fill="#fff" stroke="currentColor" stroke-width="2" cx="16" cy="16" r="14"/><g fill="currentColor"><circle cx="11" cy="12" r="1.7"/><circle cx="17" cy="9" r="1.7"/><circle cx="22" cy="14" r="1.7"/><circle cx="14" cy="17" r="1.7"/><circle cx="20" cy="21" r="1.7"/><circle cx="10" cy="22" r="1.7"/></g></symbol>
@@ -94,12 +96,14 @@ const H=18,MIN=2,AH='b3b1sk',PAR=[4,4,5,4,4,3,4,3,4,3,4,4,3,4,4,4,4,4];
 const hh=s=>{let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return(h>>>0).toString(36)};
 const $=s=>document.querySelector(s),E=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),M=er=>er.message||'try again';
 let groups=[],me=null,tab='score',gid=null,hole=1,dr={s:4,p:2,d:null},cx={p:null,d:''},form={n:'',s:['','','',''],c:''},ef={n:'',s:['','','',''],c:''},ed=null,pool=[],pf={n:'',r:0},pe=null,pef={n:'',r:0},im='',we=null,wv='',upl=null,upm='',hv=0,lf={u:'',p:''},msg='',del=null,busy=false,ready=false,slow=false,first=true,last,note='',jn=null,gp={tee:null,msg:'',busy:false},rsc=false,rmsg='',lr={};
+let allG=[],yr=0,evs={},stv=null,bp=null,bm='',evf={y:'',d:''},evm='',rpn=null,FIRST=2026;
 try{me=JSON.parse(localStorage.getItem('sj1_sj'))}catch(_){}
 try{gid=localStorage.getItem('sj1_gid')||null}catch(_){}
+try{yr=+localStorage.getItem('sj1_yr')||0}catch(_){}
 try{gp.tee=JSON.parse(localStorage.getItem('sj1_gtee'))}catch(_){}
 const sv=()=>{try{localStorage.setItem('sj1_sj',JSON.stringify(me))}catch(_){}},adm=()=>!!me&&me.r==='a';
 if(me)tab=adm()?'setup':'score';
-const cur=()=>groups.find(g=>g.id===(adm()?gid:me&&me.id)),ck=()=>hole===10?'np':hole===18?'ld':'',dv=n=>PAR[n-1]>3;
+const cur=()=>allG.find(g=>g.id===(adm()?gid:me&&me.id)),ck=()=>hole===10?'np':hole===18?'ld':'',dv=n=>PAR[n-1]>3;
 const hs=g=>{const a=[];for(let i=1;i<=H;i++)if(g['h'+i])a.push({n:i,...g['h'+i]});return a};
 const tot=g=>{const a=hs(g);return{n:a.length,s:a.reduce((t,x)=>t+x.s,0),p:a.reduce((t,x)=>t+x.p,0)}};
 const dc=g=>g.players.map((n,i)=>({n,c:hs(g).filter(x=>x.d===i&&dv(x.n)).length})),sh=g=>dc(g).filter(x=>x.c<MIN);
@@ -109,13 +113,19 @@ const RL={1:'Best',2:'Good',3:'Average',4:'Beginner'},sum=a=>a.reduce((t,x)=>t+x
  tr=g=>g.rk&&g.rk.length?sum(g.rk):null,hc=g=>{const t=tr(g);return t==null?0:t-Math.min(...groups.map(tr).filter(x=>x!=null))},
  pcs=r=>r.slice().sort((a,b)=>a-b).join('-')+' = '+sum(r),
  mg=(o,s)=>{const a=s.filter(i=>!o.includes(i));return o.map(i=>s.includes(i)?i:a.shift()).concat(a).filter(Boolean)};
+const gy=g=>g.y||FIRST,yrList=()=>[...new Set([FIRST,...Object.keys(evs).map(Number).filter(Boolean),...allG.map(gy)])].sort((a,b)=>a-b),latest=()=>Math.max(...yrList()),
+ honf=()=>!(stv&&stv[yr===FIRST?'hc':'hc'+yr]===0),
+ evd=y=>{const d=(evs[y]||{}).d;if(!d)return '';const z=new Date(d+'T00:00:00');return isNaN(z)?d:z.toLocaleDateString('en-AU',{day:'numeric',month:'long',year:'numeric'})},
+ today=()=>new Date().toISOString().slice(0,10),
+ setYear=y=>{yr=y;groups=allG.filter(g=>gy(g)===y);hon=honf();if(!groups.some(g=>g.id===gid))gid=null;try{localStorage.setItem('sj1_yr',String(y))}catch(_){}xs={};bp=null;bm='';rpn=null;load()},
+ rsv=p=>(p.rs||[]).includes(yr),rsl=(p,on)=>{const a=(p.rs||[]).filter(x=>x!==yr);if(on)a.push(yr);a.sort();return a.length?a:null};
 const viable=(S,P)=>{const cn={};P.forEach(p=>{const k=p.rank+(mem(p)?'m':'g');cn[k]=(cn[k]||0)+1});
  const ks=Object.keys(cn),f=(r,m,i)=>{if(r.length>=3&&!chk(r,m))return true;if(r.length>=4)return false;
   for(let j=i;j<ks.length;j++){const k=ks[j];if(cn[k]>0){cn[k]--;const ok=f(r.concat(+k[0]),m+(k[1]==='m'?1:0),j);cn[k]++;if(ok)return true}}return false};
  return f(S.map(p=>p.rank),S.filter(mem).length,0)};
 const pick=(sel,act,own)=>{const used=new Set(groups.filter(g=>g.id!==own).flatMap(g=>g.pids||[])),av=pool.filter(p=>!used.has(p.id)),q=sel.map(pby).filter(Boolean),r=q.map(p=>p.rank),m=q.filter(mem).length,
  slot=i=>{const cur=pby(sel[i]),oth=sel.filter((x,j)=>j!==i).map(pby).filter(Boolean),rest=av.filter(p=>!oth.includes(p)),ok=rest.filter(p=>p===cur||viable(oth.concat(p),rest.filter(y=>y!==p)));
-  return `<select id="${act}${i}"><option value="">${i<3?'Player '+(i+1):'Player 4 (optional)'}</option>${[1,2,3,4].map(k=>{const o=ok.filter(p=>p.rank===k).sort((a,b)=>a.name.localeCompare(b.name));return o.length?`<optgroup label="Rank ${k} · ${RL[k]}">${o.map(p=>`<option value="${p.id}"${p===cur?' selected':''}>${E(p.name)}${mem(p)?'':' (Guest)'}</option>`).join('')}</optgroup>`:''}).join('')}</select>`};
+  return `<select id="${act}${i}"><option value="">${i<3?'Player '+(i+1):'Player 4 (optional)'}</option>${[1,2,3,4].map(k=>{const o=ok.filter(p=>p.rank===k).sort((a,b)=>a.name.localeCompare(b.name));return o.length?`<optgroup label="Rank ${k} · ${RL[k]}">${o.map(p=>`<option value="${p.id}"${p===cur?' selected':''}>${E(p.name)}${mem(p)?'':' (Guest)'}${rsv(p)?' ✓':''}</option>`).join('')}</optgroup>`:''}).join('')}</select>`};
  return `<div class="lab">Players (${q.length}/4 picked)</div>${[0,1,2,3].map(slot).join('')}<p class="mu">${rr?'Choices narrow as you pick, so only allowed rank combinations are offered.':'Group rules are off, so any mix of rankings and members is allowed.'}</p>`+(q.length?`<p class="mu">${pcs(r)} · ${m} member${m===1?'':'s'}${q.length>2&&chk(r,m)?' · '+chk(r,m):''}</p>`:'')};
 document.addEventListener('change',e=>{const m=/^s([ae])(\d)$/.exec(e.target.id);if(!m)return;(m[1]==='a'?form:ef).s[+m[2]]=e.target.value;msg='';render()});
 const rk4=(r,w)=>`<div class="drv">${[1,2,3,4].map(k=>`<button class="chip${r===k?' on':''}" data-a="pr" data-w="${w}" data-r="${k}">${k} ${RL[k]}</button>`).join('')}</div>`;
@@ -247,8 +257,8 @@ let hon=true,hcm='';
 const hcCard=()=>`<div class="cd"><h3>Handicap</h3><p class="mu">${hon?'On: groups with a higher total ranking than the Par-Group get a stroke allowance, and the leaderboard ranks on net scores.':'Off: handicaps and the Par-Group are still shown, but not applied. The leaderboard ranks on gross strokes.'}</p><div class="drv"><button class="chip${hon?' on':''}" data-a="hc1">On</button><button class="chip${hon?'':' on'}" data-a="hc0">Off</button></div><p class="err">${E(hcm)}</p></div>`;
 const rrCard=()=>`<div class="cd"><h3>Group ranking rules</h3><p class="mu">${rr?'On: one 1 per group, a 1 needs a 4, no two 2s with a 1, at most two 2s per group, and at least 2 members.':'Off: any mix of rankings and members is allowed. The group size (3 or 4) still applies.'}</p><div class="drv"><button class="chip${rr?' on':''}" data-a="rr1">On</button><button class="chip${rr?'':' on'}" data-a="rr0">Off</button></div></div>`;
 const mb2=(m,w)=>`<div class="drv">${[[1,'Member'],[0,'Guest']].map(([k,l])=>`<button class="chip${m===k?' on':''}" data-a="pm" data-w="${w}" data-m="${k}">${l}</button>`).join('')}</div>`;
-const playersUI=()=>{lx().catch(()=>{});const pl=p=>{const g=pg(p.id);return p.id===we?`<div class="cd"><h3>Previous wins: ${E(p.name)}</h3><input id="wv" inputmode="numeric" placeholder="Years won, e.g. 2019, 2022" value="${E(wv)}"><button class="go" data-a="ws">Save</button><button class="sm" data-a="wc" style="margin-top:10px">Cancel</button><p class="err">${E(msg)}</p></div>`:p.id===pe?`<div class="cd"><h3>Edit player</h3><input id="pen" placeholder="Player name" value="${E(pef.n)}">${rk4(pef.r,'e')}<div class="lab">Membership</div>${mb2(pef.m,'e')}<button class="go" data-a="ps">Save changes</button><button class="sm" data-a="pc" style="margin-top:10px">Cancel</button><p class="err">${E(msg)}</p></div>`:`<div class="cd row"><div><b>${E(p.name)}</b><div class="mu">${p.rank} · ${RL[p.rank]} · ${mem(p)?'Member':'Guest'} · ${g?'In '+E(g.name):'Unassigned'}</div>${(p.wins||[]).length?`<div style="margin-top:6px">${tro(p.wins)}</div>`:''}</div><div class="drv">${g?'':`<button class="sm" data-a="pe" data-id="${p.id}">Edit</button><button class="sm" data-a="px" data-id="${p.id}">${del===p.id?'Confirm?':'Delete'}</button>`}<button class="sm" data-a="wo" data-id="${p.id}">🏆</button></div></div>`};
- return `<div class="cd"><h3>Add a player</h3><input id="pn" placeholder="Player name" value="${E(pf.n)}"><div class="lab">Ranking</div>${rk4(pf.r,'a')}<div class="lab">Membership</div>${mb2(pf.m,'a')}<p class="mu">1 Best: regularly plays golf or has a GA handicap. 2 Good: plays infrequently but knows the game. 3 Average: plays annually. 4 Beginner: new to golf or to a comp. ${rr?'Each group needs at least 2 members. ':''}Guests (non-members) are not eligible to have their name on the trophy.</p><button class="go" data-a="pa">Add player</button><p class="err">${E(msg)}</p></div>${uploadCard()}<h2>Players (${pool.length})</h2><p class="mu">By ranking: ${[1,2,3,4].map(k=>k+' = '+pool.filter(p=>p.rank===k).length).join(' · ')} · Members ${pool.filter(mem).length} · Guests ${pool.filter(p=>!mem(p)).length}. Players in a group are locked: remove them from the group to edit or delete.</p>`+(pool.length?pool.map(pl).join(''):'<p class="mu">No players yet.</p>')+impCard()};
+const playersUI=()=>{lx().catch(()=>{});const pl=p=>{const g=pg(p.id);return p.id===we?`<div class="cd"><h3>Previous wins: ${E(p.name)}</h3><input id="wv" inputmode="numeric" placeholder="Years won, e.g. 2019, 2022" value="${E(wv)}"><button class="go" data-a="ws">Save</button><button class="sm" data-a="wc" style="margin-top:10px">Cancel</button><p class="err">${E(msg)}</p></div>`:p.id===pe?`<div class="cd"><h3>Edit player</h3><input id="pen" placeholder="Player name" value="${E(pef.n)}">${rk4(pef.r,'e')}<div class="lab">Membership</div>${mb2(pef.m,'e')}<button class="go" data-a="ps">Save changes</button><button class="sm" data-a="pc" style="margin-top:10px">Cancel</button><p class="err">${E(msg)}</p></div>`:`<div class="cd row"><div><b>${E(p.name)}</b><div class="mu">${p.rank} · ${RL[p.rank]} · ${mem(p)?'Member':'Guest'} · ${g?'In '+E(g.name):'Unassigned'}</div><div style="margin-top:6px"><button class="chip${rsv(p)?' on':''}" data-a="rv" data-id="${p.id}">${rsv(p)?'RSVP’d ✓':'RSVP'}</button></div>${(p.wins||[]).length?`<div style="margin-top:6px">${tro(p.wins)}</div>`:''}</div><div class="drv">${g?'':`<button class="sm" data-a="pe" data-id="${p.id}">Edit</button><button class="sm" data-a="px" data-id="${p.id}">${del===p.id?'Confirm?':'Delete'}</button>`}<button class="sm" data-a="wo" data-id="${p.id}">🏆</button></div></div>`};
+ return rsvCard()+`<div class="cd"><h3>Add a player</h3><input id="pn" placeholder="Player name" value="${E(pf.n)}"><div class="lab">Ranking</div>${rk4(pf.r,'a')}<div class="lab">Membership</div>${mb2(pf.m,'a')}<p class="mu">1 Best: regularly plays golf or has a GA handicap. 2 Good: plays infrequently but knows the game. 3 Average: plays annually. 4 Beginner: new to golf or to a comp. ${rr?'Each group needs at least 2 members. ':''}Guests (non-members) are not eligible to have their name on the trophy.</p><button class="go" data-a="pa">Add player</button><p class="err">${E(msg)}</p></div>${uploadCard()}<h2>Players (${pool.length})</h2><p class="mu">By ranking: ${[1,2,3,4].map(k=>k+' = '+pool.filter(p=>p.rank===k).length).join(' · ')} · Members ${pool.filter(mem).length} · Guests ${pool.filter(p=>!mem(p)).length}. Players in a group are locked: remove them from the group to edit or delete.</p>`+(pool.length?pool.map(pl).join(''):'<p class="mu">No players yet.</p>')+impCard()};
 function rows(){
  const a=groups.map(g=>{const t=tot(g),h=hc(g);return{g,m:sh(g),n:t.n,p:t.p,gs:t.s,h,s:t.s-(hon?h:0)}}),f=a.filter(x=>x.n>=H).sort((x,y)=>x.s-y.s||x.p-y.p);
  f.forEach((x,i)=>{x.r=i&&x.s===f[i-1].s&&x.p===f[i-1].p?f[i-1].r:i+1;x.t=f.some(y=>y!==x&&y.s===x.s&&y.p===x.p);x.b=f.some(y=>y!==x&&y.s===x.s&&y.p!==x.p)});
@@ -269,19 +279,60 @@ const card=(x,fin)=>{const h0=card0(x,fin),can=fin||adm(),open=can&&xs[x.g.id];i
  return `<div class="cd lb tl" data-a="xc" data-id="${x.g.id}" role="button" tabindex="0" aria-expanded="${open?'true':'false'}">${h0.slice(h0.indexOf('>')+1,h0.lastIndexOf('</div>'))}<span class="chv" aria-hidden="true">${open?'▴':'▾'}</span></div>`+(open?scorecard(x):'')};
 const best=(k,d)=>groups.filter(g=>g[k]&&typeof g[k].d==='number').map(g=>({g,...g[k]})).sort((a,b)=>d*(a.d-b.d))[0];
 const ct=(l,k,d)=>{const b=best(k,d);return `<div class="cd row"><div><b>${l}</b><div class="mu">${b?E(b.g.players[b.p]||'?')+' · '+E(b.g.name):'No entries yet'}</div></div><b>${b?Math.round(b.d*100)/100+' m':''}</b></div>`};
-const gr=g=>g.id===ed?`<div class="cd"><h3>Edit group</h3><input id="en" placeholder="Group name" value="${E(ef.n)}">${pick(ef.s,'se',g.id)}<input id="ec" inputmode="numeric" maxlength="4" placeholder="4-digit passcode" value="${E(ef.c)}"><button class="go" data-a="es">Save changes</button><button class="sm" data-a="ec" style="margin-top:10px">Cancel</button><p class="err">${E(msg)}</p></div>`:`<div class="cd row"><div><b>${E(g.name)}</b><div class="mu">${g.players.map((n,i)=>E(n)+(g.mb&&!g.mb[i]?' (Guest)':'')).join(', ')}</div>${pw(g)}${g.rk?`<div class="mu">Ranks ${pcs(g.rk)} · ${hc(g)?'Handicap '+hc(g)+(hc(g)>1?' strokes':' stroke'):'Par-Group'}</div>`:''}<div class="mu">Passcode: ${E(g.pin||'not set')}</div></div><div class="drv"><button class="sm" data-a="iv" data-id="${g.id}">Invite</button><button class="sm" data-a="e" data-id="${g.id}">Edit</button><button class="sm" data-a="x" data-id="${g.id}">${del===g.id?'Confirm?':'Delete'}</button></div></div>`;
-const loginView=()=>`<div class="cd"><h3>Log in</h3><div class="lab">Username</div><select id="lu"><option value="">Choose your group…</option><option value="admin"${lf.u==='admin'?' selected':''}>Admin</option>${groups.map(g=>`<option value="${g.id}"${lf.u===g.id?' selected':''}>${E(g.name)}</option>`).join('')}</select><div class="lab">Passcode</div><input id="lp" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4-digit passcode" value="${E(lf.p)}"><button class="go" data-a="login">Log in</button><p class="err">${E(msg)}</p></div>`;
+const gr0=g=>g.id===ed?`<div class="cd"><h3>Edit group</h3><input id="en" placeholder="Group name" value="${E(ef.n)}">${pick(ef.s,'se',g.id)}<input id="ec" inputmode="numeric" maxlength="4" placeholder="4-digit passcode" value="${E(ef.c)}"><button class="go" data-a="es">Save changes</button><button class="sm" data-a="ec" style="margin-top:10px">Cancel</button><p class="err">${E(msg)}</p></div>`:`<div class="cd row"><div><b>${E(g.name)}</b>${rchips(g)}${pw(g)}${g.rk?`<div class="mu">Ranks ${pcs(g.rk)} · ${hc(g)?'Handicap '+hc(g)+(hc(g)>1?' strokes':' stroke'):'Par-Group'}</div>`:''}<div class="mu">Passcode: ${E(g.pin||'not set')}</div></div><div class="drv"><button class="sm" data-a="iv" data-id="${g.id}">Invite</button><button class="sm" data-a="e" data-id="${g.id}">Edit</button><button class="sm" data-a="x" data-id="${g.id}">${del===g.id?'Confirm?':'Delete'}</button></div></div>`;
+const rchips=g=>{if(!(adm()&&g.pids&&g.rk&&g.mb))return `<div class="mu">${g.players.map((n,i)=>E(n)+(g.mb&&!g.mb[i]?' (Guest)':'')).join(', ')}</div>`;
+ return `<div class="drv" style="margin:6px 0 2px">${g.players.map((n,i)=>`<button class="chip pcb${rpn&&rpn.g===g.id&&rpn.i===i?' on':''}" data-a="rpo" data-id="${g.id}" data-i="${i}">${E(n)}${g.mb[i]?'':' (Guest)'} · ${g.rk[i]}</button>`).join('')}</div><div class="mu" style="font-size:13px">Tap a player to replace or swap them.</div>`};
+const rpPanel=g=>{
+ const i=rpn.i,old=g.players[i],used=new Set(groups.flatMap(x=>x.pids||[])),sc=hs(g).length||g.np||g.ld,rk=g.rk,mb=g.mb.map(Boolean),
+  fit=c=>chk(rk.map((x,j)=>j===i?c.rank:x),mb.map((x,j)=>j===i?mem(c):x).filter(Boolean).length),
+  av=pool.filter(p=>!used.has(p.id)).sort((a,b)=>(rsv(b)?1:0)-(rsv(a)?1:0)||a.name.localeCompare(b.name)),
+  row=(c,act,why,extra)=>`<div class="row" style="margin:8px 0;align-items:flex-start"><div><b>${E(c.name)}</b><div class="mu">${c.rank} · ${RL[c.rank]} · ${mem(c)?'Member':'Guest'}${rsv(c)?' · RSVP’d':''}${extra||''}</div>${why?`<div class="err" style="font-size:13px;margin:2px 0 0">${E(why)}</div>`:''}</div><button class="sm" data-a="${act}" data-p="${c.id}"${why?' disabled':''}>${act==='rpa'?'Replace':'Swap'}</button></div>`,sw=[];
+ groups.forEach(h=>{if(h.id===g.id||!h.pids||!h.rk||!h.mb)return;h.pids.forEach((id,j)=>{const c=pby(id);if(!c)return;
+  const w1=fit(c),w2=chk(h.rk.map((x,k)=>k===j?rk[i]:x),h.mb.map((x,k)=>k===j?mb[i]:!!x).filter(Boolean).length);
+  sw.push(row(c,'rps',w1||(w2?h.name+': '+w2:''),' · in '+E(h.name)))})});
+ const r3=g.players.length===4&&!sc?chk(rk.filter((x,j)=>j!==i),mb.filter((x,j)=>j!==i).filter(Boolean).length):'';
+ return `<div class="cd"><h3>Replace ${E(old)}${mb[i]?'':' (Guest)'}</h3><p class="mu">Choose a replacement for ${E(g.name)}. Players who would break the group rules are greyed out with the reason.</p><div class="lab">Available players (not in a group)</div>${av.length?av.map(c=>row(c,'rpa',fit(c),'')).join(''):'<p class="mu">No players are available. Add one on the Players tab.</p>'}${sw.length?`<div class="lab">Swap with a player in another group</div>${sw.join('')}`:''}${g.players.length===4?`<div class="lab">Or play with three</div>${sc?'<p class="mu">Scores are already entered, so the group size cannot change.</p>':`<button class="sm" data-a="rpr"${r3?' disabled':''}>Remove ${E(old)} (group of 3)</button>${r3?`<div class="err" style="font-size:13px">${E(r3)}</div>`:''}`}`:''}<p class="err">${E(msg)}</p><button class="sm" data-a="rpx" style="margin-top:10px">Close</button></div>`};
+const gr=g=>gr0(g)+(rpn&&rpn.g===g.id&&g.id!==ed&&g.pids&&g.rk&&g.mb?rpPanel(g):'');
+const loginView=()=>`<div class="cd"><h3>Log in</h3><div class="lab">Username</div><select id="lu"><option value="">Choose your group…</option><option value="admin"${lf.u==='admin'?' selected':''}>Admin</option>${allG.filter(g=>gy(g)===latest()).map(g=>`<option value="${g.id}"${lf.u===g.id?' selected':''}>${E(g.name)}</option>`).join('')}</select><div class="lab">Passcode</div><input id="lp" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4-digit passcode" value="${E(lf.p)}"><button class="go" data-a="login">Log in</button><p class="err">${E(msg)}</p></div>`;
 const resetUI=()=>{
  const sc=groups.reduce((n,g)=>n+hs(g).length,0),ce=groups.reduce((n,g)=>n+(g.np?1:0)+(g.ld?1:0),0),lt=Math.max(0,...groups.map(g=>g.rst||0));
  return `<h2>Reset</h2><div class="cd"><h3>Reset for the competition</h3><p class="mu">Erases every hole score, putt count, driver and contest entry for all groups. Groups, players and passcodes are kept, so invitations still work.</p>`+
  (sc+ce?`<p>${sc} hole scores and ${ce} contest entries are currently saved.</p>`+(rsc?`<p class="err">This cannot be undone. Erase everything now?</p><button class="go" style="background:#b91c1c;color:#fff" data-a="rs2"${busy?' disabled':''}>Yes, erase all scores</button><button class="sm" data-a="rsx" style="margin-top:10px">Cancel</button>`:'<button class="sm" data-a="rs">Reset all scores…</button>'):'<p>Nothing to reset: no scores are saved.</p>')+
  (lt?`<p class="mu">Last reset: ${new Date(lt).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</p>`:'')+(rmsg?`<p class="mu">${E(rmsg)}</p>`:'')+'</div>'};
+const evCard=()=>{const ys=yrList();return `<div class="cd"><h3>Events (years)</h3>${ys.map(y=>`<div class="row" style="margin:6px 0"><span><b>${y}</b>${evd(y)?' · '+E(evd(y)):''}${y<latest()?' · Completed':y===latest()&&(evs[y]||{}).d>today()?' · Upcoming':''}</span><button class="sm" data-a="yr" data-y="${y}">${y===yr?'Viewing':'View'}</button></div>`).join('')}<div class="lab">Add or update an event</div><input id="evyear" inputmode="numeric" maxlength="4" placeholder="Year, e.g. 2027" value="${E(evf.y)}"><input id="evdate" type="date" value="${E(evf.d)}"><button class="go" data-a="evs">Save event</button><p class="err">${E(evm)}</p></div>`};
+const yearBar=()=>{if(!me||!ready)return '';const ys=yrList();if(ys.length<2||!(tab==='board'||(adm()&&['score','players','setup'].includes(tab))))return '';
+ const d=evd(yr),st=yr<latest()?'Completed':((evs[yr]||{}).d>today()?'Upcoming':'');
+ return `<div class="drv" style="margin:10px 0 4px">${ys.map(y=>`<button class="chip${y===yr?' on':''}" data-a="yr" data-y="${y}">${y}</button>`).join('')}</div>`+(d||st?`<p class="mu" style="margin:0 0 6px">${[E(d),st].filter(Boolean).join(' · ')}</p>`:'')};
+const rsvCard=()=>{const P=pool.filter(rsv),m=P.filter(mem).length;
+ return `<div class="cd"><h3>RSVPs for ${yr}</h3><p class="mu">${P.length} RSVP’d (${m} member${m===1?'':'s'}, ${P.length-m} guest${P.length-m===1?'':'s'}). By ranking: ${[1,2,3,4].map(k=>k+' = '+P.filter(p=>p.rank===k).length).join(' · ')}. Tick players below, then use the Group builder on the Groups tab.</p><div class="drv"><button class="sm" data-a="rva">Tick all members</button><button class="sm" data-a="rvc">${del==='rvc'?'Confirm clear?':'Clear all'}</button></div></div>`};
+function makeGroups(P){
+ const N=P.length;if(N<3)return{err:'Tick at least 3 RSVP’d players first.'};if(N===5)return{err:'5 players cannot be split into groups of 3 or 4. Add or remove a player.'};
+ const K=Math.ceil(N/4),t=4*K-N,sizes=Array.from({length:K},(_,i)=>i<t?3:4),
+  vg=g=>{if(!rr)return 0;const r=g.map(p=>p.rank),c=k=>r.filter(x=>x===k).length,m=g.filter(mem).length;return Math.max(0,c(1)-1)+(c(1)&&!c(4)?1:0)+Math.max(0,c(2)-2)+(c(1)&&c(2)>1?c(2)-1:0)+Math.max(0,2-m)},
+  tt=G=>G.map(g=>sum(g.map(p=>p.rank))),
+  cost=G=>{const T=tt(G),mn=Math.min(...T);return 1000*sum(G.map(vg))+2*sum(T.map(x=>(x-mn)**2))+(Math.max(...T)-mn)};
+ let best=null,bc=Infinity;
+ for(let s=0;s<60;s++){
+  const a=P.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}
+  let o=0;const G=sizes.map(z=>{const g=a.slice(o,o+z);o+=z;return g});let c=cost(G);
+  for(let it=0;it<1500;it++){const i=Math.floor(Math.random()*K),j=Math.floor(Math.random()*K);if(i===j)continue;
+   const x=Math.floor(Math.random()*G[i].length),y=Math.floor(Math.random()*G[j].length),p=G[i][x],q=G[j][y];if(p.rank===q.rank&&mem(p)===mem(q))continue;
+   G[i][x]=q;G[j][y]=p;const n=cost(G);if(n<=c)c=n;else{G[i][x]=p;G[j][y]=q}}
+  if(c<bc||(c===bc&&Math.random()<.5)){bc=c;best=G.map(g=>g.slice())}}
+ best.sort((a,b)=>b.length-a.length||sum(b.map(p=>p.rank))-sum(a.map(p=>p.rank)));
+ const viol=sum(best.map(vg)),c=k=>P.filter(p=>p.rank===k).length,M=P.filter(mem).length,why=[];
+ if(viol&&rr){if(c(1)>K)why.push('There are more rank-1 players ('+c(1)+') than groups ('+K+').');if(c(1)>c(4))why.push('Each rank-1 player needs a rank-4 in their group, but there are only '+c(4)+' rank-4 players for '+c(1)+' rank-1 players.');if(M<2*K)why.push('Two members per group needs '+2*K+' members, but only '+M+' are RSVP’d.');if(c(2)>2*(K-c(1))+c(1))why.push('There are too many rank-2 players ('+c(2)+') for the group rules.')}
+ return{G:best,K,t,viol,why}}
+const bldUI=()=>{const P=pool.filter(rsv),m=P.filter(mem).length,ex=groups.length,sc=groups.some(g=>hs(g).length||g.np||g.ld);
+ return `<h2>Group builder</h2><div class="cd"><h3>Randomise groups for ${yr}</h3><p class="mu">Uses the ${P.length} RSVP’d player${P.length===1?'':'s'} (${m} member${m===1?'':'s'}, ${P.length-m} guest${P.length-m===1?'':'s'}). Ranking rules ${rr?'On':'Off'} · Handicap ${hon?'On':'Off'}. ${rr?'One 1 per group, a 1 needs a 4, no two 2s with a 1, at most two 2s and at least 2 members.':'Any mix is allowed.'} Groups have 4 players, with groups of 3 only where needed, and the mix is balanced so group totals (and so handicaps) are as even as possible.</p>${ex?`<p class="mu">${ex} group${ex===1?'':'s'} already exist for ${yr}. Applying replaces them${sc?', but scores are saved, so reset or delete them first':''}.</p>`:''}<button class="go" data-a="bg1"${busy||P.length<3?' disabled':''}>${bp?'Re-randomise':'Build random groups'}</button>${bm?`<p class="err">${E(bm)}</p>`:''}</div>`+bgProp()};
+const bgProp=()=>{if(!bp)return '';const G=bp.G,T=G.map(g=>sum(g.map(p=>p.rank))),mn=Math.min(...T),hx=Math.max(...T)-mn;
+ return `<div class="cd"><h3>Proposed groups</h3><p class="mu">${G.length} groups: ${G.filter(g=>g.length===4).length} of 4${G.some(g=>g.length===3)?' and '+G.filter(g=>g.length===3).length+' of 3':''}. Par-Group: ${G.map((g,i)=>T[i]===mn?'Group '+(i+1):'').filter(Boolean).join(', ')} (total ${mn}). Largest handicap: ${hx} stroke${hx===1?'':'s'}.</p>${bp.viol?`<p class="err">Some rules are still broken${bp.why.length?': '+bp.why.map(E).join(' '):'. Try Re-randomise.'} Turn the ranking rules off to apply these anyway.</p>`:'<p class="mu">All group rules are met.</p>'}${G.map((g,i)=>{const r=g.map(p=>p.rank),m=g.filter(mem).length,w=rr?chk(r,m):'';return `<div class="cd" style="margin:8px 0"><b>Group ${i+1}</b> <span class="mu">· ${pcs(r)} · ${m} member${m===1?'':'s'} · ${T[i]===mn?'Par-Group':'Handicap '+(T[i]-mn)}</span><div class="mu">${g.map(p=>E(p.name)+' ('+p.rank+(mem(p)?'':', Guest')+')').join(', ')}</div>${w?`<div class="err" style="font-size:13px">${E(w)}</div>`:''}</div>`}).join('')}<button class="go" data-a="bga"${busy||(bp.viol&&rr)?' disabled':''}>Apply these groups</button><button class="sm" data-a="bgx" style="margin-top:10px">Cancel</button></div>`};
 function view(){
  let h='';
  if(!ready)return '<p class="mu">'+(slow?'Still trying to reach the scores…':'Loading…')+'</p>';
  if(!me)return loginView();
  if(tab==='board'){
-  if(!adm()&&!(cur()&&cur().h18))return '<div class="cd"><h3>Leaderboard locked</h3><p class="mu">It unlocks as soon as you submit hole 18.</p></div>';
+  if(!adm()&&yr===latest()&&!(cur()&&gy(cur())===yr&&cur().h18))return '<div class="cd"><h3>Leaderboard locked</h3><p class="mu">It unlocks as soon as you submit hole 18.</p></div>';
   const{f,ip}=rows();
   h+='<h2>Final standings</h2>'+(f.length?f.map(x=>card(x,1)).join(''):'<p class="mu">Groups are ranked here once all '+H+' holes are entered.</p>');
   if(f.some(x=>x.b))h+='<p class="mu">Highlighted putts broke a tie on strokes.</p>';if(f.some(x=>x.h))h+=hon?'<p class="mu">Scores are net: strokes minus the group handicap. The Par-Group has none.</p>':'<p class="mu">Handicaps are shown but not applied: scores are gross strokes.</p>';
@@ -290,6 +341,7 @@ function view(){
  else if(tab==='score'){
   const g=cur();
   if(adm())h+='<select id="gs"><option value="">Choose a group…</option>'+groups.map(x=>`<option value="${x.id}"${x.id===gid?' selected':''}>${E(x.name)}</option>`).join('')+'</select>';
+  if(!adm()&&g&&gy(g)!==latest())return '<div class="cd"><h3>This event has finished</h3><p class="mu">Scores for '+gy(g)+' are locked. See the Leaderboard for the results.</p></div>';
   if(!g)return h+'<p class="mu">'+(adm()?'Choose a group to enter scores.':'Group not found.')+'</p>';
   const t=tot(g),k=ck(),d=dc(g),need=d.reduce((a,x)=>a+Math.max(0,MIN-x.c),0),left=PAR.filter((p,i)=>p>3&&!g['h'+(i+1)]).length,
    st=(l,q)=>`<div class="lab">${l}</div><div class="step"><button data-a="d" data-k="${q}">−</button><b>${dr[q]}</b><button data-a="u" data-k="${q}">+</button></div>`;
@@ -301,28 +353,28 @@ function view(){
   else if(tab==='holes')h+=holesUI();
   else if(tab==='players'&&adm())h+=playersUI();
   else if(adm()){
-   h+=rrCard()+hcCard();h+=`<div class="cd"><h3>Add a group</h3><input id="gn" placeholder="Group name" value="${E(form.n)}">${pick(form.s,'sa','')}<input id="gc" inputmode="numeric" maxlength="4" placeholder="4-digit passcode" value="${E(form.c)}"><button class="go" data-a="add">Add group</button><p class="err">${E(msg)}</p></div>`;
-  h+='<h2>Groups</h2>'+(note?'<p class="mu">'+E(note)+'</p>':'')+(groups.length?groups.map(gr).join(''):'<p class="mu">No groups yet.</p>')+resetUI()}
+   h+=evCard()+rrCard()+hcCard()+bldUI();h+=`<div class="cd"><h3>Add a group</h3><input id="gn" placeholder="Group name" value="${E(form.n)}">${pick(form.s,'sa','')}<input id="gc" inputmode="numeric" maxlength="4" placeholder="4-digit passcode" value="${E(form.c)}"><button class="go" data-a="add">Add group</button><p class="err">${E(msg)}</p></div>`;
+  h+='<h2>Groups · '+yr+'</h2>'+(note?'<p class="mu">'+E(note)+'</p>':'')+(groups.length?groups.map(gr).join(''):'<p class="mu">No groups yet.</p>')+(yr===latest()?resetUI():'')}
  return h}
 function render(){document.body.classList.toggle('lg',!me);
  const t=me?(adm()?[['board','Board'],['score','Score'],['holes','Holes'],['players','Players'],['setup','Groups']]:[['score','Score'],['board','Leaderboard'],['holes','Holes']]):[];
- $('#app').innerHTML=(me?`<div class="row" style="margin:0 0 10px"><span class="mu">Signed in as <b>${adm()?'Admin':E((cur()||{}).name||'')}</b></span><button class="sm" data-a="lo">Log out</button></div>`:'')+(t.length?'<div class="tabs'+(t.length>3?' t4':'')+'">'+t.map(([k,l])=>`<button class="${tab===k?'on':''}" data-a="t" data-k="${k}">${l}</button>`).join('')+'</div>':'')+view()}
+ $('#app').innerHTML=(me?`<div class="row" style="margin:0 0 10px"><span class="mu">Signed in as <b>${adm()?'Admin':E((cur()||{}).name||'')}</b></span><button class="sm" data-a="lo">Log out</button></div>`:'')+(t.length?'<div class="tabs'+(t.length>3?' t4':'')+'">'+t.map(([k,l])=>`<button class="${tab===k?'on':''}" data-a="t" data-k="${k}">${l}</button>`).join('')+'</div>':'')+yearBar()+view()}
 function login(){
  const p=lf.p.trim();lf.p='';
  if(!lf.u||!/^\d{4}$/.test(p)){msg='Choose a username and enter your 4-digit passcode.';return render()}
  if(lf.u==='admin'){if(hh('sjgd'+p)!==AH){msg='Wrong passcode.';return render()}me={r:'a'};tab='setup'}
- else{const g=groups.find(x=>x.id===lf.u);if(!g||!g.pin||g.pin!==p){msg=g&&!g.pin?'No passcode is set for this group. Ask the admin.':'Wrong passcode.';return render()}me={r:'g',id:g.id,p:g.pin};tab='score'}
- msg='';lf.u='';sv();hole=1;load();render();if(adm())poll()}
+ else{const g=allG.find(x=>x.id===lf.u);if(!g||!g.pin||g.pin!==p){msg=g&&!g.pin?'No passcode is set for this group. Ask the admin.':'Wrong passcode.';return render()}me={r:'g',id:g.id,p:g.pin};tab='score'}
+ msg='';lf.u='';sv();hole=1;{const g0=me.r==='g'&&allG.find(x=>x.id===me.id);setYear(g0?gy(g0):(yrList().includes(yr)?yr:latest()))}render();if(adm())poll()}
 async function invite(g){
  if(!g.pin){note='Set a passcode for '+g.name+' first (Edit).';return render()}
  const url=location.href.split('#')[0]+'#join='+g.id+'.'+g.pin,
- text='You’re invited to the Sam Joyce Golf Day at Rowville Lakes Golf Course!\nGroup: '+g.name+'\nPasscode: '+g.pin+'\nOne person per group enters the scores. Tap to open the app:\n'+url;
+ text='You’re invited to the Sam Joyce Golf Day'+(evd(gy(g))?' on '+evd(gy(g)):'')+' at Rowville Lakes Golf Course!\nGroup: '+g.name+'\nPasscode: '+g.pin+'\nOne person per group enters the scores. Tap to open the app:\n'+url;
  if(navigator.share){try{await navigator.share({title:'Sam Joyce Golf Day',text});return}catch(er){if(er.name==='AbortError')return}}
  try{await navigator.clipboard.writeText(text);note='Invitation for '+g.name+' copied. Paste it into a message.'}catch(_){prompt('Copy this invitation',text)}
  render()}
 function joinHash(){const m=/^#join=([\w-]+)\.(\d{4})$/.exec(location.hash);if(!m)return;jn={id:m[1],p:m[2]};try{history.replaceState(null,'',location.href.split('#')[0])}catch(_){}}
-function tryJoin(){if(!jn)return;const g=groups.find(x=>x.id===jn.id);
- if(g&&g.pin&&g.pin===jn.p){me={r:'g',id:g.id,p:g.pin};tab='score';hole=1;sv();msg='';load()}
+function tryJoin(){if(!jn)return;const g=allG.find(x=>x.id===jn.id);
+ if(g&&g.pin&&g.pin===jn.p){me={r:'g',id:g.id,p:g.pin};tab='score';hole=1;sv();msg='';setYear(gy(g))}
  else{msg='That invitation is no longer valid. Log in with your passcode.';if(g)lf.u=g.id}
  jn=null}
 document.addEventListener('click',async e=>{
@@ -353,13 +405,44 @@ document.addEventListener('click',async e=>{
   if(cx.p==null||!isFinite(v)||v<0)msg='Select a player and enter the distance in metres.';
   else{busy=true;render();try{await S.upd(g.id,{[k]:{p:cx.p,d:v}});msg=''}catch(er){msg='Could not save: '+M(er)}busy=false}}
  else if(a==='cc'){const g=cur(),k=ck();if(g&&k)try{await S.upd(g.id,{[k]:null});cx={p:null,d:''}}catch(er){msg='Could not clear: '+M(er)}}
-  else if(a==='add'){const n=form.n.trim(),r=form.s.map(pby).filter(Boolean),k=r.map(p=>p.rank),mc=r.filter(mem).length,c=form.c.trim();
+  else if(a==='yr'){setYear(+D.y)}
+ else if(a==='evs'){const y=parseInt(evf.y,10),d=evf.d;
+  if(!(y>=2000&&y<=2100))evm='Enter a 4-digit year.';
+  else if(d&&+d.slice(0,4)!==y)evm='The date must be in '+y+'.';
+  else try{const o={...evs};o[y]={d:d||''};await J('/ev','PUT',o,'holes/_settings');evs=o;evm='';evf={y:'',d:''};setYear(y);await poll()}catch(er){evm='Could not save: '+M(er)+(/401/.test(M(er))?' (the Firebase rules need to allow /holes).':'')}}
+ else if(a==='rv'){const p=pby(D.id);if(p)try{await S.pupd(p.id,{rs:rsl(p,!rsv(p))})}catch(er){msg='Could not save: '+M(er)}}
+ else if(a==='rva'){try{await Promise.all(pool.filter(p=>mem(p)&&!rsv(p)).map(p=>J('/'+p.id,'PATCH',{rs:rsl(p,true)},'players')));await poll()}catch(er){msg='Could not save: '+M(er)}}
+ else if(a==='rvc'){if(del==='rvc'){del=null;try{await Promise.all(pool.filter(rsv).map(p=>J('/'+p.id,'PATCH',{rs:rsl(p,false)},'players')));await poll()}catch(er){msg='Could not clear: '+M(er)}}else del='rvc'}
+ else if(a==='bg1'){bm='';bp=null;const r=makeGroups(pool.filter(rsv));if(r.err)bm=r.err;else bp=r}
+ else if(a==='bgx'){bp=null;bm=''}
+ else if(a==='bga'){if(busy||!bp)return;
+  if(groups.some(g=>hs(g).length||g.np||g.ld))bm='Some groups already have scores. Reset or delete them first.';
+  else{busy=true;render();try{await Promise.all(groups.map(g=>J('/'+g.id,'DELETE')));
+   const t=Date.now(),used=new Set(),code=()=>{let c;do{c=String(Math.floor(Math.random()*9000)+1000)}while(used.has(c));used.add(c);return c};
+   await Promise.all(bp.G.map((g,i)=>J('','POST',{name:'Group '+(i+1),players:g.map(p=>p.name),pids:g.map(p=>p.id),rk:g.map(p=>p.rank),mb:g.map(mem),wn:g.map(wy),pin:code(),created:t+i,y:yr})));
+   await poll();note=bp.G.length+' groups created for '+yr+'. Passcodes are shown on each group.';bp=null;bm=''}catch(er){bm='Could not create the groups: '+M(er)}busy=false}}
+ else if(a==='rpo'){rpn=rpn&&rpn.g===D.id&&rpn.i===+D.i?null:{g:D.id,i:+D.i};msg=''}
+ else if(a==='rpx'){rpn=null;msg=''}
+ else if(a==='rpa'||a==='rps'||a==='rpr'){const g=rpn&&groups.find(x=>x.id===rpn.g),i=rpn&&rpn.i;if(!g||i==null)return;
+  const wnOf=ids=>ids.map(x=>wy(pby(x)||{})),
+   put=(grp,idx,c)=>{const pids=grp.pids.map((x,j)=>j===idx?c.id:x);return{players:grp.players.map((n,j)=>j===idx?c.name:n),pids,rk:grp.rk.map((x,j)=>j===idx?c.rank:x),mb:grp.mb.map((x,j)=>j===idx?mem(c):!!x),wn:wnOf(pids)}},
+   cut=(grp,idx)=>{const pids=grp.pids.filter((x,j)=>j!==idx);return{players:grp.players.filter((n,j)=>j!==idx),pids,rk:grp.rk.filter((x,j)=>j!==idx),mb:grp.mb.filter((x,j)=>j!==idx).map(Boolean),wn:wnOf(pids)}},
+   bad=o=>chk(o.rk,o.mb.filter(Boolean).length),lv=pby(g.pids[i]);msg='';
+  try{
+   if(a==='rpa'){const c=pby(D.p);if(!c)return;const o=put(g,i,c),w=bad(o);
+    if(w)msg=w;else{await S.upd(g.id,o);if(lv)await S.pupd(lv.id,{rs:rsl(lv,false)});await S.pupd(c.id,{rs:rsl(c,true)});note=g.players[i]+' replaced by '+c.name+' in '+g.name+'. '+g.players[i]+' is marked as not attending.';rpn=null}}
+   else if(a==='rps'){const h=groups.find(x=>(x.pids||[]).includes(D.p)),j=h?h.pids.indexOf(D.p):-1,c=pby(D.p);if(!h||!c||!lv)return;const o1=put(g,i,c),o2=put(h,j,lv),w=bad(o1)||bad(o2);
+    if(w)msg=w;else{await S.upd(g.id,o1);await S.upd(h.id,o2);note=lv.name+' and '+c.name+' swapped ('+g.name+' and '+h.name+').';rpn=null}}
+   else{if(hs(g).length||g.np||g.ld)msg='Scores are already entered, so the group size cannot change.';else{const o=cut(g,i),w=bad(o);
+    if(w)msg=w;else{await S.upd(g.id,o);if(lv)await S.pupd(lv.id,{rs:rsl(lv,false)});note=g.players[i]+' removed from '+g.name+', which now plays with three. '+g.players[i]+' is marked as not attending.';rpn=null}}}
+  }catch(er){msg='Could not save: '+M(er)}}
+ else if(a==='add'){const n=form.n.trim(),r=form.s.map(pby).filter(Boolean),k=r.map(p=>p.rank),mc=r.filter(mem).length,c=form.c.trim();
    if(!n)msg='Enter a group name.';
    else if(r.length<3||r.length>4)msg='Pick 3 or 4 players from the pool.';
    else if(chk(k,mc))msg=chk(k,mc);
    else if(!/^\d{4}$/.test(c))msg='The passcode must be 4 digits.';
    else if(n.toLowerCase()==='admin'||groups.some(g=>g.name.toLowerCase()===n.toLowerCase()))msg='That group name is already taken.';
-   else try{await S.add({name:n,players:r.map(p=>p.name),pids:r.map(p=>p.id),rk:k,mb:r.map(mem),wn:r.map(wy),pin:c,created:Date.now()});form={n:'',s:['','','',''],c:''};msg=''}catch(er){msg='Could not add: '+M(er)}}
+   else try{await S.add({name:n,players:r.map(p=>p.name),pids:r.map(p=>p.id),rk:k,mb:r.map(mem),wn:r.map(wy),pin:c,created:Date.now(),y:yr});form={n:'',s:['','','',''],c:''};msg=''}catch(er){msg='Could not add: '+M(er)}}
   else if(a==='pk'||a==='pk2'){const s=a==='pk'?form.s:ef.s,i=s.indexOf(D.id);i<0?s.length<4&&s.push(D.id):s.splice(i,1)}
  else if(a==='iv'){const g=groups.find(x=>x.id===D.id);if(g)return invite(g)}
  else if(a==='e'){const g=groups.find(x=>x.id===D.id);if(g){ed=g.id;ef={n:g.name,s:[...(g.pids||[]),'','','',''].slice(0,4),c:g.pin||''};msg='';del=null}}
@@ -390,7 +473,7 @@ document.addEventListener('click',async e=>{
   else if(a==='wc'){we=null;msg=''}
   else if(a==='ws'){const ys=[...new Set((wv.match(/\d{4}/g)||[]).map(Number).filter(y=>y>=1900&&y<=2100))].sort((a,b)=>a-b),g=pg(we);
    try{await S.pupd(we,{wins:ys.length?ys:null});if(g&&g.pids)await S.upd(g.id,{wn:g.pids.map(i=>i===we?ys.join(','):wy(pby(i)||{}))});we=null;msg=''}catch(er){msg='Could not save: '+M(er)}}
-  else if(a==='hc1'||a==='hc0'){const v=a==='hc1';hcm='';try{await J('/hc','PUT',v?1:0,'holes/_settings');hon=v}catch(er){hcm='Could not save the setting: '+M(er)+(/401/.test(M(er))?' (the Firebase rules need to allow /holes).':'')}}
+  else if(a==='hc1'||a==='hc0'){const v=a==='hc1';hcm='';try{await J('/'+(yr===FIRST?'hc':'hc'+yr),'PUT',v?1:0,'holes/_settings');hon=v}catch(er){hcm='Could not save the setting: '+M(er)+(/401/.test(M(er))?' (the Firebase rules need to allow /holes).':'')}}
   else if(a==='rr1'||a==='rr0'){rr=a==='rr1';try{localStorage.setItem('sj1_rr',rr?'1':'0')}catch(_){}}
   else if(a==='ova'||a==='ove'){aeOpen(+D.n,a==='ove'?'edit':'view');return}
   else if(a==='hh'){hv=+D.n}
@@ -439,16 +522,17 @@ $('#mb').addEventListener('click',()=>{mp.pop();mui()});
 $('#mx').addEventListener('click',()=>{$('#mz').hidden=true});
 $('#mok').addEventListener('click',()=>{const R=mres();if(R&&!R.err){cx.d=String(+(R.mm/1000).toFixed(3));$('#mz').hidden=true;render()}});
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('[data-a="xc"]')){e.preventDefault();e.target.click()}});
+['input','change'].forEach(ev=>document.addEventListener(ev,e=>{const i=e.target.id;if(i==='evyear')evf.y=e.target.value.replace(/\D/g,'').slice(0,4);if(i==='evdate')evf.d=e.target.value}));
 const U=(p,n)=>FB.replace(/\/$/,'')+'/'+(n||'groups')+p+'.json';
 const J=(p,m,b,n)=>fetch(U(p,n),{method:m,body:b===undefined?undefined:JSON.stringify(b)}).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()});
 function apply(gs){
- const rd=ready;ready=true;groups=gs.sort((a,b)=>(a.created||0)-(b.created||0));
- if(!groups.some(g=>g.id===gid))gid=null;
- if(me&&me.r==='g'){const g=groups.find(x=>x.id===me.id);if(!g||g.pin!==me.p){me=null;sv()}}
- tryJoin();if(first){first=false;load()}
+ const rd=ready;ready=true;allG=gs.sort((a,b)=>(a.created||0)-(b.created||0));
+ 
+ if(me&&me.r==='g'){const g=allG.find(x=>x.id===me.id);if(!g||g.pin!==me.p){me=null;sv()}else if(first)yr=gy(g)}
+ tryJoin();if(!yrList().includes(yr))yr=latest();groups=allG.filter(g=>gy(g)===yr);hon=honf();if(!groups.some(g=>g.id===gid))gid=null;if(first){first=false;load()}
  const c=cur();if(c){const v=c.rst||0;if(lr[c.id]===undefined)lr[c.id]=v;else if(v!==lr[c.id]){lr[c.id]=v;load()}}
  const t=document.activeElement&&document.activeElement.tagName;if(!rd||(t!=='INPUT'&&t!=='SELECT'))render()}
-async function poll(){try{const [v,st]=await Promise.all([J('','GET'),J('','GET',undefined,'holes/_settings').catch(()=>undefined)]);let pv;if(adm())try{pv=await J('','GET',undefined,'players')}catch(_){}const s=JSON.stringify([v,pv,st]);if(s!==last||!ready){last=s;if(st!==undefined)hon=!(st&&st.hc===0);if(pv!==undefined)pool=Object.entries(pv||{}).map(([id,p])=>({id,...p})).sort((a,b)=>(a.created||0)-(b.created||0));apply(Object.entries(v||{}).map(([id,g])=>({id,...g})))}}catch(x){if(!ready){slow=true;render()}}}
+async function poll(){try{const [v,st]=await Promise.all([J('','GET'),J('','GET',undefined,'holes/_settings').catch(()=>undefined)]);let pv;if(adm())try{pv=await J('','GET',undefined,'players')}catch(_){}const s=JSON.stringify([v,pv,st]);if(s!==last||!ready){last=s;if(st!==undefined){stv=st;evs=(st&&st.ev)||{}}if(pv!==undefined)pool=Object.entries(pv||{}).map(([id,p])=>({id,...p})).sort((a,b)=>(a.created||0)-(b.created||0));apply(Object.entries(v||{}).map(([id,g])=>({id,...g})))}}catch(x){if(!ready){slow=true;render()}}}
 const S={reset:async()=>{const z={rst:Date.now(),np:null,ld:null};for(let i=1;i<=H;i++)z['h'+i]=null;await Promise.all(groups.map(g=>J('/'+g.id,'PATCH',z)));await poll()},upd:(i,o)=>J('/'+i,'PATCH',o).then(poll),add:o=>J('','POST',o).then(r=>poll().then(()=>r)),rm:i=>J('/'+i,'DELETE').then(poll),padd:o=>J('','POST',o,'players').then(poll),pupd:(i,o)=>J('/'+i,'PATCH',o,'players').then(poll),prm:i=>J('/'+i,'DELETE',undefined,'players').then(poll)};
 joinHash();window.addEventListener('hashchange',()=>{joinHash();if(ready){tryJoin();render()}});render();poll();setInterval(poll,5000);
 </script></body></html>
