@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <!-- Sam Joyce Golf Day build (V1 database) - Rowville Lakes Golf Course scoring app. One file, plain JavaScript, no build step.
 Consolidated from the whole V2 development chat (27 Nov 2026).
+Updated 28 Nov 2026: the aerial scale length is typed in (any length in metres), not only 100 m or 150 m. Leaderboard tiles open hole-by-hole scorecards.
 DATABASE: https://sam-joyce-golf-tournament-default-rtdb.asia-southeast1.firebasedatabase.app/  (Firebase Realtime Database, REST, 5 second polling)
   Rules to publish: groups, players and holes each need ".read": true and ".write": true.
   /groups  name, players[], pids[], rk[] ranks, mb[] member flags, wn[] previous-win years, pin, h1..h18, np, ld
@@ -11,13 +12,13 @@ FEATURES
   Login: group dropdown + 4-digit passcode. Admin creates/edits/deletes groups, sets passcodes, sends invitation links, scores any group, resets scores.
   Scoring: shots, putts, whose drive (par 4s and 5s, minimum 2 each), men's par 69 card, all distances in metres.
   Contests: nearest the pin on hole 10 (camera, 108 mm hole as scale) and longest drive on hole 18 (GPS tee to ball).
-  Leaderboard: strokes (net when Handicap is On) then fewer putts; shown after hole 18; trophy names (Members only) for the winners; previous winners show trophies with years.
+  Leaderboard: strokes (net when Handicap is On) then fewer putts; shown after hole 18; tap a group tile to open its scorecard (the Admin can also open groups still playing); trophy names (Members only) for the winners; previous winners show trophies with years.
   Players tab (admin): add/edit/delete, rank 1-4, Member/Guest, previous wins, spreadsheet upload with downloadable template, one-tap import of the member list.
   Groups tab (admin): 4 player slots whose choices narrow to the allowed rank combinations; Group ranking rules toggle (one 1, a 1 needs a 4,
     no two 2s with a 1, at most two 2s, at least 2 Members); total ranking, Par-Group and handicap (1 stroke per point above the Par-Group);
     Handicap toggle (On = net scores; Off = still shown but not applied).
   Holes tab and the bottom of the Score tab: par, distance in metres, contest notes, and the admin-uploaded aerial image with draggable tee box
-    and green shapes, a 100 m or 150 m scale line, and a full-screen tap-to-measure view.
+    and green shapes, a scale line with a typed-in length (100 m and 150 m quick picks), and a full-screen tap-to-measure view.
 -->
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -64,6 +65,11 @@ select,input{width:100%;box-sizing:border-box;padding:12px;margin:6px 0;border:1
 .lg .hd{display:none}
 .lg #hero{display:block;margin:4px auto 8px;width:min(100%,44vh);aspect-ratio:1;border-radius:16px;box-shadow:0 2px 10px rgba(0,0,0,.2);background:#19402e}
 .lg #hsub{display:block;text-align:center;margin:0 0 6px;color:var(--mu);font-weight:600}
+.tl{cursor:pointer;-webkit-tap-highlight-color:transparent}.tl:active{filter:brightness(.97)}.chv{color:var(--mu);font-size:14px;margin-left:2px}
+.shc{margin-top:-2px}.sct{width:100%;border-collapse:collapse;font-size:14px;margin:0 0 10px}.sct th{color:var(--mu);font-size:12px;font-weight:600;padding:4px}
+.sct td{padding:5px 4px;text-align:center;border-top:1px solid var(--ln)}.sct td:first-child{font-weight:700}
+.sct td.dv{text-align:left;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mu)}
+.sct tr.sub td{font-weight:700;border-top:2px solid var(--ln)}.sct td.sb{color:var(--ac);font-weight:700}.sct td.sw{color:var(--hl);font-weight:700}
 </style></head>
 <body><svg class="bg" aria-hidden="true"><defs>
 <symbol id="bl" viewBox="0 0 32 32"><circle fill="#fff" stroke="currentColor" stroke-width="2" cx="16" cy="16" r="14"/><g fill="currentColor"><circle cx="11" cy="12" r="1.7"/><circle cx="17" cy="9" r="1.7"/><circle cx="22" cy="14" r="1.7"/><circle cx="14" cy="17" r="1.7"/><circle cx="20" cy="21" r="1.7"/><circle cx="10" cy="22" r="1.7"/></g></symbol>
@@ -178,7 +184,7 @@ const aeD=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),
   if(!d.img)s='Tap Image to upload an aerial photo of the hole.';
   else if(ed&&t==='tee')s=d.tc?'Tee box shaded. Drag any dot to reshape it.':'Tap the corners of the tee box, then tap the first dot or Close shape. Drag any dot to adjust.';
   else if(ed&&t==='green')s=d.gc?'Green shaded. Drag any dot to reshape it.':'Tap the corners of the green, then tap the first dot or Close shape. Drag any dot to adjust.';
-  else if(ed&&t==='scale')s=`Tap both ends of a ${d.m} m reference on the image, or drag its dots to adjust. Scale: <button class="chip${d.m===100?' on':''}" data-o="m100">100 m</button> <button class="chip${d.m===150?' on':''}" data-o="m150">150 m</button>`;
+  else if(ed&&t==='scale')s=`Tap both ends of a reference you know the length of, or drag its dots to adjust. Length: <input id="ovm" type="number" inputmode="decimal" min="1" max="2000" step="any" value="${d.m||''}" aria-label="Scale length in metres" style="width:5.5em;margin:0 4px;padding:4px 8px"> m <button class="chip${d.m===100?' on':''}" data-o="m100">100</button> <button class="chip${d.m===150?' on':''}" data-o="m150">150</button>`;
   else if(ed)s='';
   else if(!mp)s='The scale has not been set for this hole yet, so distances are not available.';
   else if(!o.pt)s='Tap anywhere on the map to measure from that spot.';
@@ -189,9 +195,10 @@ const aeD=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]),
   const w=el.querySelector('.edw'),sl=w?w.scrollLeft:0,st=w?w.scrollTop:0,o=aeO,d=o.d;document.body.style.overflow='hidden';el.style.display='flex';
   el.innerHTML=aeTb()+`<div class="edw${o.mode==='edit'?' te':''}">${d.img?aeSvg(d,o.z,o):'<p style="padding:16px;color:#fff">No image yet.</p>'}</div><div class="edf">${aeInf()}</div>`;
   const w2=el.querySelector('.edw');if(w2){w2.scrollLeft=sl;w2.scrollTop=st}},
- aeOpen=(n,mode)=>{const s=aeC[n],d=s?JSON.parse(JSON.stringify(s)):{img:'',w:0,h:0};['tee','green','sc'].forEach(k=>{if(!d[k])d[k]=[]});d.tc=d.tee.length>=3?1:0;d.gc=d.green.length>=3?1:0;if(!d.m)d.m=150;if(mode==='edit'&&d.m!==100&&d.m!==150){d.m=150;d.sc=[]}aeO={n,mode,tool:mode==='edit'?'tee':'measure',z:1,d,pt:null,msg:''};aeR()},
+ aeOpen=(n,mode)=>{const s=aeC[n],d=s?JSON.parse(JSON.stringify(s)):{img:'',w:0,h:0};['tee','green','sc'].forEach(k=>{if(!d[k])d[k]=[]});d.tc=d.tee.length>=3?1:0;d.gc=d.green.length>=3?1:0;if(!d.m)d.m=150;aeO={n,mode,tool:mode==='edit'?'tee':'measure',z:1,d,pt:null,msg:''};aeR()},
  aeSave=async()=>{const o=aeO,d=o.d;if(!d.img){o.msg='Upload an image first.';return aeR()}
-  const x={img:d.img,w:d.w,h:d.h,m:d.m||150,t:Date.now()};if(d.tee.length>=3)x.tee=d.tee;if(d.green.length>=3)x.green=d.green;if(d.sc.length===2)x.sc=d.sc;
+  if(d.sc.length===2&&!(d.m>=1&&d.m<=2000)){o.msg='Enter the real length of the scale line in metres (1 to 2000).';return aeR()}
+  const x={img:d.img,w:d.w,h:d.h,m:d.m>0?d.m:150,t:Date.now()};if(d.tee.length>=3)x.tee=d.tee;if(d.green.length>=3)x.green=d.green;if(d.sc.length===2)x.sc=d.sc;
   o.msg='Saving…';aeR();
   try{await J('','PUT',x,'holes/'+o.n);const u=URL.createObjectURL(await(await fetch(x.img)).blob());aeC[o.n]={...x,u};aeO=null;aeR();render()}catch(er){o.msg='Could not save: '+M(er)+(/401/.test(M(er))?' (the Firebase rules need to allow /holes).':'');aeR()}},
  aeTap=e=>{const o=aeO,d=o.d,sv=aeEl.querySelector('svg');if(!sv)return;const r=sv.getBoundingClientRect(),p=[Math.round((e.clientX-r.left)/r.width*d.w),Math.round((e.clientY-r.top)/r.height*d.h)],t=o.tool;
@@ -217,7 +224,7 @@ aeEl.addEventListener('click',e=>{if(!aeO)return;const b=e.target.closest('[data
   else if(k==='ca'){if(t==='scale')d.sc=[];else{d[t]=[];d[f]=0}}
   aeO.msg='';aeR();return}
  if(e.target.closest('.edi')&&aeO.d.img&&aeO.mode!=='edit')aeTap(e)});
-aeEl.addEventListener('input',e=>{if(e.target.id==='ovm'&&aeO)aeO.d.m=+e.target.value||150});
+aeEl.addEventListener('input',e=>{if(e.target.id==='ovm'&&aeO){const v=parseFloat(e.target.value);aeO.d.m=v>0?Math.round(v*100)/100:0}});
 let aeDr=null,aePan=null;
 const aeHit=e=>{const o=aeO,d=o.d,sv=aeEl.querySelector('svg');if(!sv)return null;const r=sv.getBoundingClientRect(),k=d.w/r.width,x=(e.clientX-r.left)*k,y=(e.clientY-r.top)*k;let b=null,bd=24*k;[['tee',d.tee],['green',d.green],['sc',d.sc]].forEach(([n,P])=>P.forEach((p,i)=>{const q=Math.hypot(p[0]-x,p[1]-y);if(q<bd){bd=q;b={k:n,i}}}));return b},
  aeDown=(cx,cy,tg)=>{const o=aeO;if(!o||o.mode!=='edit'||!o.d.img||!tg.closest)return false;const w=tg.closest('.edw');if(!w)return false;const h=aeHit({clientX:cx,clientY:cy});
@@ -246,7 +253,20 @@ function rows(){
  const a=groups.map(g=>{const t=tot(g),h=hc(g);return{g,m:sh(g),n:t.n,p:t.p,gs:t.s,h,s:t.s-(hon?h:0)}}),f=a.filter(x=>x.n>=H).sort((x,y)=>x.s-y.s||x.p-y.p);
  f.forEach((x,i)=>{x.r=i&&x.s===f[i-1].s&&x.p===f[i-1].p?f[i-1].r:i+1;x.t=f.some(y=>y!==x&&y.s===x.s&&y.p===x.p);x.b=f.some(y=>y!==x&&y.s===x.s&&y.p!==x.p)});
  return{f,ip:a.filter(x=>x.n<H).sort((x,y)=>y.n-x.n||x.gs-y.gs)}}
-const card=(x,fin)=>`<div class="cd lb">${fin?`<b class="rk">${x.t?'T':''}${x.r}</b>`:''}<div class="gn"><b>${E(x.g.name)}</b><small>${fin?x.g.players.map(E).join(', '):'Thru '+x.n+' of '+H}</small>${fin&&x.g.rk?`<small>${!hon?(x.h?'Handicap '+x.h+(x.h>1?' strokes':' stroke')+' (not applied)':'Par-Group'):x.h?'Gross '+x.gs+' − '+x.h+' handicap':'Par-Group · no handicap'}</small>`:''}${fin&&x.r===1&&x.g.mb?`<small>Trophy names: ${x.g.players.filter((n,i)=>x.g.mb[i]).map(E).join(', ')}</small>`:''}${fin?pw(x.g):''}${fin&&x.m.length?`<small class="hl">Min drives: ${x.m.map(y=>E(y.n)+' '+y.c+'/'+MIN).join(', ')}</small>`:''}</div>${fin||adm()?`<div class="sc"><b>${fin?x.s:x.gs}</b><small${x.b?' class="hl"':''}>${x.p} putts</small></div>`:''}</div>`;
+const card0=(x,fin)=>`<div class="cd lb">${fin?`<b class="rk">${x.t?'T':''}${x.r}</b>`:''}<div class="gn"><b>${E(x.g.name)}</b><small>${fin?x.g.players.map(E).join(', '):'Thru '+x.n+' of '+H}</small>${fin&&x.g.rk?`<small>${!hon?(x.h?'Handicap '+x.h+(x.h>1?' strokes':' stroke')+' (not applied)':'Par-Group'):x.h?'Gross '+x.gs+' − '+x.h+' handicap':'Par-Group · no handicap'}</small>`:''}${fin&&x.r===1&&x.g.mb?`<small>Trophy names: ${x.g.players.filter((n,i)=>x.g.mb[i]).map(E).join(', ')}</small>`:''}${fin?pw(x.g):''}${fin&&x.m.length?`<small class="hl">Min drives: ${x.m.map(y=>E(y.n)+' '+y.c+'/'+MIN).join(', ')}</small>`:''}</div>${fin||adm()?`<div class="sc"><b>${fin?x.s:x.gs}</b><small${x.b?' class="hl"':''}>${x.p} putts</small></div>`:''}</div>`;
+let xs={};
+const fm=d=>d<1?Math.round(d*100)+' cm':Math.round(d*100)/100+' m',sg=n=>n>0?'+'+n:n<0?'−'+(-n):'E';
+const scorecard=x=>{
+ const g=x.g,nm=i=>g.players&&g.players[i]!=null?E(g.players[i]):'';
+ const half=(a,b,lbl)=>{let ps=0,ss=0,pp=0,pl=0,r='';
+  for(let n=a;n<=b;n++){const q=g['h'+n],par=PAR[n-1];ps+=par;if(q){ss+=q.s;pp+=q.p;pl++}
+   const d=q?q.s-par:0;
+   r+=`<tr><td>${n}</td><td>${par}</td><td${q&&d<0?' class="sb"':q&&d>0?' class="sw"':''}>${q?q.s:'–'}</td><td>${q?q.p:'–'}</td><td class="dv">${q&&q.d!=null&&dv(n)?nm(q.d):''}</td></tr>`}
+  return `<table class="sct"><thead><tr><th>Hole</th><th>Par</th><th>Shots</th><th>Putts</th><th>Drive</th></tr></thead><tbody>${r}<tr class="sub"><td>${lbl}</td><td>${ps}</td><td>${pl?ss:'–'}</td><td>${pl?pp:'–'}</td><td></td></tr></tbody></table>`};
+ const pl=hs(g),pp=pl.reduce((t,y)=>t+PAR[y.n-1],0);
+ return `<div class="cd shc"><h3>${E(g.name)} · scorecard</h3>${half(1,9,'Out')}${half(10,18,'In')}<p class="mu" style="margin:0"><b>Total:</b> ${x.gs} shots${pl.length?' ('+sg(x.gs-pp)+' to par)':''} · ${x.p} putts${pl.length<H?' · '+pl.length+' of '+H+' holes played':''}</p>${g.np?`<p class="mu" style="margin:6px 0 0">Nearest the pin (hole 10): ${nm(g.np.p)||'?'} · ${fm(g.np.d)}</p>`:''}${g.ld?`<p class="mu" style="margin:6px 0 0">Longest drive (hole 18): ${nm(g.ld.p)||'?'} · ${fm(g.ld.d)}</p>`:''}</div>`};
+const card=(x,fin)=>{const h0=card0(x,fin),can=fin||adm(),open=can&&xs[x.g.id];if(!can)return h0;
+ return `<div class="cd lb tl" data-a="xc" data-id="${x.g.id}" role="button" tabindex="0" aria-expanded="${open?'true':'false'}">${h0.slice(h0.indexOf('>')+1,h0.lastIndexOf('</div>'))}<span class="chv" aria-hidden="true">${open?'▴':'▾'}</span></div>`+(open?scorecard(x):'')};
 const best=(k,d)=>groups.filter(g=>g[k]&&typeof g[k].d==='number').map(g=>({g,...g[k]})).sort((a,b)=>d*(a.d-b.d))[0];
 const ct=(l,k,d)=>{const b=best(k,d);return `<div class="cd row"><div><b>${l}</b><div class="mu">${b?E(b.g.players[b.p]||'?')+' · '+E(b.g.name):'No entries yet'}</div></div><b>${b?Math.round(b.d*100)/100+' m':''}</b></div>`};
 const gr=g=>g.id===ed?`<div class="cd"><h3>Edit group</h3><input id="en" placeholder="Group name" value="${E(ef.n)}">${pick(ef.s,'se',g.id)}<input id="ec" inputmode="numeric" maxlength="4" placeholder="4-digit passcode" value="${E(ef.c)}"><button class="go" data-a="es">Save changes</button><button class="sm" data-a="ec" style="margin-top:10px">Cancel</button><p class="err">${E(msg)}</p></div>`:`<div class="cd row"><div><b>${E(g.name)}</b><div class="mu">${g.players.map((n,i)=>E(n)+(g.mb&&!g.mb[i]?' (Guest)':'')).join(', ')}</div>${pw(g)}${g.rk?`<div class="mu">Ranks ${pcs(g.rk)} · ${hc(g)?'Handicap '+hc(g)+(hc(g)>1?' strokes':' stroke'):'Par-Group'}</div>`:''}<div class="mu">Passcode: ${E(g.pin||'not set')}</div></div><div class="drv"><button class="sm" data-a="iv" data-id="${g.id}">Invite</button><button class="sm" data-a="e" data-id="${g.id}">Edit</button><button class="sm" data-a="x" data-id="${g.id}">${del===g.id?'Confirm?':'Delete'}</button></div></div>`;
@@ -309,6 +329,7 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,D=b.dataset;if(a!=='iv')note='';if(!/^rs/.test(a))rsc=false;if(a==='t')rmsg='';if(a==='t'&&D.k==='holes')hv=0;
  if(a==='t'){tab=D.k;msg='';del=null}
  else if(a==='lo'){me=null;sv();msg='';tab='score'}
+ else if(a==='xc'){xs[D.id]=!xs[D.id]}
  else if(a==='login')return login();
  else if(a==='h'){hole=+D.n;load();msg='';gp.msg=''}
  else if(a==='d'||a==='u'){const k=D.k,m=k==='s'?1:0,X=k==='s'?15:dr.s;dr[k]=Math.max(m,Math.min(X,dr[k]+(a==='u'?1:-1)));if(dr.p>dr.s)dr.p=dr.s}
@@ -417,6 +438,7 @@ $('#mc').addEventListener('click',e=>{if(mp.length>=3||!mimg)return;const c=e.ta
 $('#mb').addEventListener('click',()=>{mp.pop();mui()});
 $('#mx').addEventListener('click',()=>{$('#mz').hidden=true});
 $('#mok').addEventListener('click',()=>{const R=mres();if(R&&!R.err){cx.d=String(+(R.mm/1000).toFixed(3));$('#mz').hidden=true;render()}});
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('[data-a="xc"]')){e.preventDefault();e.target.click()}});
 const U=(p,n)=>FB.replace(/\/$/,'')+'/'+(n||'groups')+p+'.json';
 const J=(p,m,b,n)=>fetch(U(p,n),{method:m,body:b===undefined?undefined:JSON.stringify(b)}).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()});
 function apply(gs){
