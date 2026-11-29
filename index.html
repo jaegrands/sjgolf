@@ -2,7 +2,7 @@
 <!-- Sam Joyce Golf Day build (V1 database) - Rowville Lakes Golf Course scoring app. One file, plain JavaScript, no build step.
 Consolidated from the whole V2 development chat (27 Nov 2026).
 Updated 28 Nov 2026: the aerial scale length is typed in (any length in metres), not only 100 m or 150 m. Leaderboard tiles open hole-by-hole scorecards.
-Updated 29 Nov 2026: events by year (2026 results are kept; add 2027 on the Groups tab), RSVP ticks on the Players tab, a random Group builder (ranking rules, 2 members per group, balanced handicaps) and a Replace / Swap panel on each group.
+Updated 29 Nov 2026 (builder rewritten: every proposal meets the ranking rules, 2 members per group and is balanced for handicaps): events by year (2026 results are kept; add 2027 on the Groups tab), RSVP ticks on the Players tab, a random Group builder (ranking rules, 2 members per group, balanced handicaps) and a Replace / Swap panel on each group.
 DATABASE: https://sam-joyce-golf-tournament-default-rtdb.asia-southeast1.firebasedatabase.app/  (Firebase Realtime Database, REST, 5 second polling)
   Rules to publish: groups, players and holes each need ".read": true and ".write": true.
   /groups  name, players[], pids[], rk[] ranks, mb[] member flags, wn[] previous-win years, pin, h1..h18, np, ld
@@ -306,27 +306,69 @@ const yearBar=()=>{if(!me||!ready)return '';const ys=yrList();if(ys.length<2||!(
 const rsvCard=()=>{const P=pool.filter(rsv),m=P.filter(mem).length;
  return `<div class="cd"><h3>RSVPs for ${yr}</h3><p class="mu">${P.length} RSVP’d (${m} member${m===1?'':'s'}, ${P.length-m} guest${P.length-m===1?'':'s'}). By ranking: ${[1,2,3,4].map(k=>k+' = '+P.filter(p=>p.rank===k).length).join(' · ')}. Tick players below, then use the Group builder on the Groups tab.</p><div class="drv"><button class="sm" data-a="rva">Tick all members</button><button class="sm" data-a="rvc">${del==='rvc'?'Confirm clear?':'Clear all'}</button></div></div>`};
 function makeGroups(P){
- const N=P.length;if(N<3)return{err:'Tick at least 3 RSVP’d players first.'};if(N===5)return{err:'5 players cannot be split into groups of 3 or 4. Add or remove a player.'};
- const K=Math.ceil(N/4),t=4*K-N,sizes=Array.from({length:K},(_,i)=>i<t?3:4),
-  vg=g=>{if(!rr)return 0;const r=g.map(p=>p.rank),c=k=>r.filter(x=>x===k).length,m=g.filter(mem).length;return Math.max(0,c(1)-1)+(c(1)&&!c(4)?1:0)+Math.max(0,c(2)-2)+(c(1)&&c(2)>1?c(2)-1:0)+Math.max(0,2-m)},
-  tt=G=>G.map(g=>sum(g.map(p=>p.rank))),
-  cost=G=>{const T=tt(G),mn=Math.min(...T);return 1000*sum(G.map(vg))+2*sum(T.map(x=>(x-mn)**2))+(Math.max(...T)-mn)};
- let best=null,bc=Infinity;
- for(let s=0;s<60;s++){
-  const a=P.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}
-  let o=0;const G=sizes.map(z=>{const g=a.slice(o,o+z);o+=z;return g});let c=cost(G);
-  for(let it=0;it<1500;it++){const i=Math.floor(Math.random()*K),j=Math.floor(Math.random()*K);if(i===j)continue;
-   const x=Math.floor(Math.random()*G[i].length),y=Math.floor(Math.random()*G[j].length),p=G[i][x],q=G[j][y];if(p.rank===q.rank&&mem(p)===mem(q))continue;
-   G[i][x]=q;G[j][y]=p;const n=cost(G);if(n<=c)c=n;else{G[i][x]=p;G[j][y]=q}}
-  if(c<bc||(c===bc&&Math.random()<.5)){bc=c;best=G.map(g=>g.slice())}}
- best.sort((a,b)=>b.length-a.length||sum(b.map(p=>p.rank))-sum(a.map(p=>p.rank)));
- const viol=sum(best.map(vg)),c=k=>P.filter(p=>p.rank===k).length,M=P.filter(mem).length,why=[];
- if(viol&&rr){if(c(1)>K)why.push('There are more rank-1 players ('+c(1)+') than groups ('+K+').');if(c(1)>c(4))why.push('Each rank-1 player needs a rank-4 in their group, but there are only '+c(4)+' rank-4 players for '+c(1)+' rank-1 players.');if(M<2*K)why.push('Two members per group needs '+2*K+' members, but only '+M+' are RSVP’d.');if(c(2)>2*(K-c(1))+c(1))why.push('There are too many rank-2 players ('+c(2)+') for the group rules.')}
- return{G:best,K,t,viol,why}}
+ const N=P.length;
+ if(N<3)return{err:'Tick at least 3 RSVP’d players first.'};
+ if(N===5)return{err:'5 players cannot be split into groups of 3 or 4. Add or remove a player.'};
+ const rk=g=>g.map(p=>p.rank),ok=g=>!chk(rk(g),g.filter(mem).length),T=G=>G.map(g=>sum(rk(g))),
+  cost=t=>{const mn=Math.min(...t);return 1000*(Math.max(...t)-mn)+10*sum(t.map(x=>(x-mn)**2))},
+  shuf=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+ const dfs=sizes=>{
+  const by=r=>shuf(P.filter(p=>p.rank===r)),order=[...by(1),...by(4),...by(2),...by(3),...P.filter(p=>![1,2,3,4].includes(p.rank))],n=order.length,
+   sm=Array(n+1).fill(0),sr=[0,1,2,3,4].map(()=>Array(n+1).fill(0));
+  for(let i=n-1;i>=0;i--){sm[i]=sm[i+1]+(mem(order[i])?1:0);for(let r=1;r<=4;r++)sr[r][i]=sr[r][i+1]+(order[i].rank===r?1:0)}
+  const G=sizes.map(z=>({z,p:[],c:[0,0,0,0,0],m:0}));let nodes=0;
+  const feasible=i=>{if(!rr)return true;
+   const r1=sr[1][i],r2=sr[2][i],r4=sr[4][i],rm=sm[i];let free1=0,need4=0,needM=0,cap2=0;
+   for(const g of G){const f=g.z-g.p.length,nm=Math.max(0,2-g.m);
+    if(!g.c[1]&&f>0)free1++;
+    if(g.c[1]&&!g.c[4]){need4++;if(f<1)return false}
+    if(f<nm)return false;needM+=nm;
+    cap2+=Math.max(0,Math.min(f,(g.c[1]?1:2)-g.c[2]))}
+   if(r1>free1||r4<need4||rm<needM)return false;
+   if(r1===0&&r2>cap2)return false;
+   return true};
+  const go=i=>{
+   if(i===n)return G.every(g=>ok(g.p));
+   if(++nodes>20000)return false;
+   const p=order[i],r=p.rank,seen=new Set();
+   for(const g of shuf(G)){
+    if(g.p.length>=g.z)continue;
+    if(rr&&r===1&&g.c[1])continue;
+    if(rr&&r===2&&g.c[2]>=(g.c[1]?1:2))continue;
+    const sig=g.z+'|'+g.c.join('')+'|'+g.m;if(seen.has(sig))continue;seen.add(sig);
+    g.p.push(p);g.c[r]++;if(mem(p))g.m++;
+    if(feasible(i+1)&&go(i+1))return true;
+    g.p.pop();g.c[r]--;if(mem(p))g.m--}
+   return false};
+  return go(0)?G.map(g=>g.p.slice()):null};
+ const polish=G0=>{const G=G0.map(g=>g.slice()),K=G.length;let t=T(G),c=cost(t);
+  for(let it=0;it<3000;it++){const i=Math.floor(Math.random()*K),j=Math.floor(Math.random()*K);if(i===j)continue;
+   const x=Math.floor(Math.random()*G[i].length),y=Math.floor(Math.random()*G[j].length),p=G[i][x],q=G[j][y];
+   if(p.rank===q.rank&&mem(p)===mem(q))continue;
+   G[i][x]=q;G[j][y]=p;
+   if(ok(G[i])&&ok(G[j])){const d=q.rank-p.rank,t2=t.slice();t2[i]+=d;t2[j]-=d;const c2=cost(t2);if(c2<=c){c=c2;t=t2;continue}}
+   G[i][x]=p;G[j][y]=q}
+  return G};
+ const k0=Math.ceil(N/4);let res=null;
+ for(let K=k0;K<=Math.floor(N/3)&&!res;K++){const t=4*K-N;if(t<0||t>K)continue;
+  const sizes=Array.from({length:K},(_,i)=>i<t?3:4),starts=[];
+  for(let a=0;a<40&&starts.length<14;a++){const G=dfs(sizes);if(G)starts.push(G)}
+  if(!starts.length)continue;
+  let best=null,bc=Infinity;
+  starts.forEach(G0=>{const G=polish(G0),c=cost(T(G));if(c<bc||(c===bc&&Math.random()<.5)){bc=c;best=G}});
+  best.sort((a,b)=>b.length-a.length||sum(rk(b))-sum(rk(a)));
+  res={G:best,K,t,viol:0,why:[],more:K>k0}}
+ if(res)return res;
+ const c=k=>P.filter(p=>p.rank===k).length,M=P.filter(mem).length,K=k0,why=[];
+ if(c(1)>Math.floor(N/3))why.push('There are more rank-1 players ('+c(1)+') than groups can be made.');
+ if(c(1)>c(4))why.push('Each rank-1 player needs a rank-4 in their group, but there are only '+c(4)+' rank-4 players for '+c(1)+' rank-1 players.');
+ if(M<2*K)why.push('Two members per group needs at least '+2*K+' members, but only '+M+' are RSVP’d.');
+ if(c(2)>2*(K-c(1))+c(1))why.push('There are too many rank-2 players ('+c(2)+') for the group rules.');
+ return{err:'No grouping meets the ranking rules with these RSVPs. '+(why.length?why.join(' '):'The mix of rankings and members does not allow it.')+' You can turn the ranking rules off above to build groups anyway.'}}
 const bldUI=()=>{const P=pool.filter(rsv),m=P.filter(mem).length,ex=groups.length,sc=groups.some(g=>hs(g).length||g.np||g.ld);
  return `<h2>Group builder</h2><div class="cd"><h3>Randomise groups for ${yr}</h3><p class="mu">Uses the ${P.length} RSVP’d player${P.length===1?'':'s'} (${m} member${m===1?'':'s'}, ${P.length-m} guest${P.length-m===1?'':'s'}). Ranking rules ${rr?'On':'Off'} · Handicap ${hon?'On':'Off'}. ${rr?'One 1 per group, a 1 needs a 4, no two 2s with a 1, at most two 2s and at least 2 members.':'Any mix is allowed.'} Groups have 4 players, with groups of 3 only where needed, and the mix is balanced so group totals (and so handicaps) are as even as possible.</p>${ex?`<p class="mu">${ex} group${ex===1?'':'s'} already exist for ${yr}. Applying replaces them${sc?', but scores are saved, so reset or delete them first':''}.</p>`:''}<button class="go" data-a="bg1"${busy||P.length<3?' disabled':''}>${bp?'Re-randomise':'Build random groups'}</button>${bm?`<p class="err">${E(bm)}</p>`:''}</div>`+bgProp()};
 const bgProp=()=>{if(!bp)return '';const G=bp.G,T=G.map(g=>sum(g.map(p=>p.rank))),mn=Math.min(...T),hx=Math.max(...T)-mn;
- return `<div class="cd"><h3>Proposed groups</h3><p class="mu">${G.length} groups: ${G.filter(g=>g.length===4).length} of 4${G.some(g=>g.length===3)?' and '+G.filter(g=>g.length===3).length+' of 3':''}. Par-Group: ${G.map((g,i)=>T[i]===mn?'Group '+(i+1):'').filter(Boolean).join(', ')} (total ${mn}). Largest handicap: ${hx} stroke${hx===1?'':'s'}.</p>${bp.viol?`<p class="err">Some rules are still broken${bp.why.length?': '+bp.why.map(E).join(' '):'. Try Re-randomise.'} Turn the ranking rules off to apply these anyway.</p>`:'<p class="mu">All group rules are met.</p>'}${G.map((g,i)=>{const r=g.map(p=>p.rank),m=g.filter(mem).length,w=rr?chk(r,m):'';return `<div class="cd" style="margin:8px 0"><b>Group ${i+1}</b> <span class="mu">· ${pcs(r)} · ${m} member${m===1?'':'s'} · ${T[i]===mn?'Par-Group':'Handicap '+(T[i]-mn)}</span><div class="mu">${g.map(p=>E(p.name)+' ('+p.rank+(mem(p)?'':', Guest')+')').join(', ')}</div>${w?`<div class="err" style="font-size:13px">${E(w)}</div>`:''}</div>`}).join('')}<button class="go" data-a="bga"${busy||(bp.viol&&rr)?' disabled':''}>Apply these groups</button><button class="sm" data-a="bgx" style="margin-top:10px">Cancel</button></div>`};
+ return `<div class="cd"><h3>Proposed groups</h3><p class="mu">${G.length} groups: ${G.filter(g=>g.length===4).length} of 4${G.some(g=>g.length===3)?' and '+G.filter(g=>g.length===3).length+' of 3':''}. Par-Group: ${G.map((g,i)=>T[i]===mn?'Group '+(i+1):'').filter(Boolean).join(', ')} (total ${mn}). Largest handicap: ${hx} stroke${hx===1?'':'s'}.</p>${bp.more?'<p class="mu">The rules need more groups than usual, so more groups have 3 players.</p>':''}${bp.viol?`<p class="err">Some rules are still broken${bp.why.length?': '+bp.why.map(E).join(' '):'. Try Re-randomise.'} Turn the ranking rules off to apply these anyway.</p>`:'<p class="mu">All group rules are met.</p>'}${G.map((g,i)=>{const r=g.map(p=>p.rank),m=g.filter(mem).length,w=rr?chk(r,m):'';return `<div class="cd" style="margin:8px 0"><b>Group ${i+1}</b> <span class="mu">· ${pcs(r)} · ${m} member${m===1?'':'s'} · ${T[i]===mn?'Par-Group':'Handicap '+(T[i]-mn)}</span><div class="mu">${g.map(p=>E(p.name)+' ('+p.rank+(mem(p)?'':', Guest')+')').join(', ')}</div>${w?`<div class="err" style="font-size:13px">${E(w)}</div>`:''}</div>`}).join('')}<button class="go" data-a="bga"${busy||(bp.viol&&rr)?' disabled':''}>Apply these groups</button><button class="sm" data-a="bgx" style="margin-top:10px">Cancel</button></div>`};
 function view(){
  let h='';
  if(!ready)return '<p class="mu">'+(slow?'Still trying to reach the scores…':'Loading…')+'</p>';
