@@ -2,7 +2,7 @@
 <!-- Sam Joyce Golf Day build (V1 database) - Rowville Lakes Golf Course scoring app. One file, plain JavaScript, no build step.
 Consolidated from the whole V2 development chat (27 Nov 2026).
 Updated 28 Nov 2026: the aerial scale length is typed in (any length in metres), not only 100 m or 150 m. Leaderboard tiles open hole-by-hole scorecards.
-Updated 30 Nov 2026: new Settings tab (event year, rule toggles, contest holes, light/dark mode) and a leaderboard with Total strokes and Putts tables.
+Updated 30 Nov 2026 (past results can be opened from the login screen without a passcode; an event can be marked Completed in Settings): new Settings tab (event year, rule toggles, contest holes, light/dark mode) and a leaderboard with Total strokes and Putts tables.
 Updated 29 Nov 2026 (builder rewritten: every proposal meets the ranking rules, 2 members per group and is balanced for handicaps): events by year (2026 results are kept; add 2027 on the Groups tab), RSVP ticks on the Players tab, a random Group builder (ranking rules, 2 members per group, balanced handicaps) and a Replace / Swap panel on each group.
 DATABASE: https://sam-joyce-golf-tournament-default-rtdb.asia-southeast1.firebasedatabase.app/  (Firebase Realtime Database, REST, 5 second polling)
   Rules to publish: groups, players and holes each need ".read": true and ".write": true.
@@ -111,7 +111,7 @@ try{theme=localStorage.getItem('sj1_theme')||''}catch(_){}
 const applyTheme=()=>{const r=document.documentElement;if(theme)r.dataset.theme=theme;else delete r.dataset.theme};applyTheme();
 try{gp.tee=JSON.parse(localStorage.getItem('sj1_gtee'))}catch(_){}
 const sv=()=>{try{localStorage.setItem('sj1_sj',JSON.stringify(me))}catch(_){}},adm=()=>!!me&&me.r==='a';
-if(me)tab=adm()?'setup':'score';
+if(me)tab=adm()?'setup':me.r==='v'?'board':'score';
 const cur=()=>allG.find(g=>g.id===(adm()?gid:me&&me.id)),ck=()=>cNp().includes(hole)?ckey('np',hole):cLd().includes(hole)?ckey('ld',hole):'',dv=n=>PAR[n-1]>3;
 const hs=g=>{const a=[];for(let i=1;i<=H;i++)if(g['h'+i])a.push({n:i,...g['h'+i]});return a};
 const tot=g=>{const a=hs(g);return{n:a.length,s:a.reduce((t,x)=>t+x.s,0),p:a.reduce((t,x)=>t+x.p,0)}};
@@ -132,6 +132,7 @@ const ckey=(t,h)=>t+(h===(t==='np'?10:18)?'':h),
  cl2=(k,d)=>{const v=stv&&stv[k+yr];return v==null?d:String(v).split(',').filter(Boolean).map(Number).filter(n=>n>=1&&n<=H)},
  cNp=()=>cl2('cn',[10]),cLd=()=>cl2('cl',[18]),
  cCount=g=>Object.keys(g).filter(k=>/^(np|ld)\d*$/.test(k)&&g[k]).length,hasC=g=>cCount(g)>0;
+const isPast=y=>y<latest()||!!(evs[y]&&evs[y].c),pastYears=()=>yrList().filter(y=>isPast(y)&&allG.some(g=>gy(g)===y)).reverse();
 const viable=(S,P)=>{const cn={};P.forEach(p=>{const k=p.rank+(mem(p)?'m':'g');cn[k]=(cn[k]||0)+1});
  const ks=Object.keys(cn),f=(r,m,i)=>{if(r.length>=3&&!chk(r,m))return true;if(r.length>=4)return false;
   for(let j=i;j<ks.length;j++){const k=ks[j];if(cn[k]>0){cn[k]--;const ok=f(r.concat(+k[0]),m+(k[1]==='m'?1:0),j);cn[k]++;if(ok)return true}}return false};
@@ -314,16 +315,19 @@ const rpPanel=g=>{
  const r3=g.players.length===4&&!sc?chk(rk.filter((x,j)=>j!==i),mb.filter((x,j)=>j!==i).filter(Boolean).length):'';
  return `<div class="cd"><h3>Replace ${E(old)}${mb[i]?'':' (Guest)'}</h3><p class="mu">Choose a replacement for ${E(g.name)}. Players who would break the group rules are greyed out with the reason.</p><div class="lab">Available players (not in a group)</div>${av.length?av.map(c=>row(c,'rpa',fit(c),'')).join(''):'<p class="mu">No players are available. Add one on the Players tab.</p>'}${sw.length?`<div class="lab">Swap with a player in another group</div>${sw.join('')}`:''}${g.players.length===4?`<div class="lab">Or play with three</div>${sc?'<p class="mu">Scores are already entered, so the group size cannot change.</p>':`<button class="sm" data-a="rpr"${r3?' disabled':''}>Remove ${E(old)} (group of 3)</button>${r3?`<div class="err" style="font-size:13px">${E(r3)}</div>`:''}`}`:''}<p class="err">${E(msg)}</p><button class="sm" data-a="rpx" style="margin-top:10px">Close</button></div>`};
 const gr=g=>gr0(g)+(rpn&&rpn.g===g.id&&g.id!==ed&&g.pids&&g.rk&&g.mb?rpPanel(g):'');
-const loginView=()=>`<div class="cd"><h3>Log in</h3><div class="lab">Username</div><select id="lu"><option value="">Choose your group…</option><option value="admin"${lf.u==='admin'?' selected':''}>Admin</option>${allG.filter(g=>gy(g)===latest()).map(g=>`<option value="${g.id}"${lf.u===g.id?' selected':''}>${E(g.name)}</option>`).join('')}</select><div class="lab">Passcode</div><input id="lp" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4-digit passcode" value="${E(lf.p)}"><button class="go" data-a="login">Log in</button><p class="err">${E(msg)}</p></div>`;
+const pastCard=()=>{const ys=pastYears();return ys.length?`<div class="cd"><h3>Past results</h3><p class="mu">Look back at completed events. No passcode is needed.</p><div class="drv">${ys.map(y=>`<button class="chip" data-a="vw" data-y="${y}">${y}${evd(y)?' · '+E(evd(y)):''}</button>`).join('')}</div></div>`:''};
+const loginView=()=>pastCard()+`<div class="cd"><h3>Log in</h3><div class="lab">Username</div><select id="lu"><option value="">Choose your group…</option><option value="admin"${lf.u==='admin'?' selected':''}>Admin</option>${allG.filter(g=>gy(g)===latest()&&!isPast(latest())).map(g=>`<option value="${g.id}"${lf.u===g.id?' selected':''}>${E(g.name)}</option>`).join('')}</select><div class="lab">Passcode</div><input id="lp" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4-digit passcode" value="${E(lf.p)}"><button class="go" data-a="login">Log in</button><p class="err">${E(msg)}</p></div>`;
 const resetUI=()=>{
  const sc=groups.reduce((n,g)=>n+hs(g).length,0),ce=groups.reduce((n,g)=>n+cCount(g),0),lt=Math.max(0,...groups.map(g=>g.rst||0));
  return `<h2>Reset</h2><div class="cd"><h3>Reset for the competition</h3><p class="mu">Erases every hole score, putt count, driver and contest entry for all groups. Groups, players and passcodes are kept, so invitations still work.</p>`+
  (sc+ce?`<p>${sc} hole scores and ${ce} contest entries are currently saved.</p>`+(rsc?`<p class="err">This cannot be undone. Erase everything now?</p><button class="go" style="background:#b91c1c;color:#fff" data-a="rs2"${busy?' disabled':''}>Yes, erase all scores</button><button class="sm" data-a="rsx" style="margin-top:10px">Cancel</button>`:'<button class="sm" data-a="rs">Reset all scores…</button>'):'<p>Nothing to reset: no scores are saved.</p>')+
  (lt?`<p class="mu">Last reset: ${new Date(lt).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</p>`:'')+(rmsg?`<p class="mu">${E(rmsg)}</p>`:'')+'</div>'};
-const evCard=()=>{const ys=yrList();return `<div class="cd"><h3>Events (years)</h3>${ys.map(y=>`<div class="row" style="margin:6px 0"><span><b>${y}</b>${evd(y)?' · '+E(evd(y)):''}${y<latest()?' · Completed':y===latest()&&(evs[y]||{}).d>today()?' · Upcoming':''}</span><button class="sm" data-a="yr" data-y="${y}">${y===yr?'Viewing':'View'}</button></div>`).join('')}<div class="lab">Add or update an event</div><input id="evyear" inputmode="numeric" maxlength="4" placeholder="Year, e.g. 2027" value="${E(evf.y)}"><input id="evdate" type="date" value="${E(evf.d)}"><button class="go" data-a="evs">Save event</button><p class="err">${E(evm)}</p></div>`};
-const yearBar=()=>{if(!me||!ready)return '';const ys=yrList();if(ys.length<2||!(tab==='board'||(adm()&&['score','players','setup','settings'].includes(tab))))return '';
- const d=evd(yr),st=yr<latest()?'Completed':((evs[yr]||{}).d>today()?'Upcoming':'');
- return `<div class="drv" style="margin:10px 0 4px">${ys.map(y=>`<button class="chip${y===yr?' on':''}" data-a="yr" data-y="${y}">${y}</button>`).join('')}</div>`+(d||st?`<p class="mu" style="margin:0 0 6px">${[E(d),st].filter(Boolean).join(' · ')}</p>`:'')};
+const evCard=()=>{const ys=yrList();return `<div class="cd"><h3>Events (years)</h3>${ys.map(y=>`<div class="row" style="margin:6px 0"><span><b>${y}</b>${evd(y)?' · '+E(evd(y)):''}${isPast(y)?' · Completed':y===latest()&&(evs[y]||{}).d>today()?' · Upcoming':''}</span><span class="drv"><button class="sm" data-a="yr" data-y="${y}">${y===yr?'Viewing':'View'}</button>${y>=latest()?`<button class="sm" data-a="evc" data-y="${y}">${(evs[y]||{}).c?'Reopen':'Mark completed'}</button>`:''}</span></div>`).join('')}<div class="lab">Add or update an event</div><input id="evyear" inputmode="numeric" maxlength="4" placeholder="Year, e.g. 2027" value="${E(evf.y)}"><input id="evdate" type="date" value="${E(evf.d)}"><button class="go" data-a="evs">Save event</button><p class="err">${E(evm)}</p></div>`};
+const yearBar=()=>{if(!me||!ready)return '';const v=me.r==='v',ys=v?pastYears().slice().reverse():yrList();
+ if(!(tab==='board'||(adm()&&['score','players','setup','settings'].includes(tab))))return '';
+ if(!v&&ys.length<2)return '';
+ const d=evd(yr),st=isPast(yr)?'Completed':((evs[yr]||{}).d>today()?'Upcoming':'');
+ return (ys.length>1?`<div class="drv" style="margin:10px 0 4px">${ys.map(y=>`<button class="chip${y===yr?' on':''}" data-a="yr" data-y="${y}">${y}</button>`).join('')}</div>`:'')+`<p class="mu" style="margin:${ys.length>1?'0':'10px'} 0 6px">${[v?'Results for '+yr:'',E(d),st].filter(Boolean).join(' · ')}</p>`};
 const rsvCard=()=>{const P=pool.filter(rsv),m=P.filter(mem).length;
  return `<div class="cd"><h3>RSVPs for ${yr}</h3><p class="mu">${P.length} RSVP’d (${m} member${m===1?'':'s'}, ${P.length-m} guest${P.length-m===1?'':'s'}). By ranking: ${[1,2,3,4].map(k=>k+' = '+P.filter(p=>p.rank===k).length).join(' · ')}. Tick players below, then use the Group builder on the Groups tab.</p><div class="drv"><button class="sm" data-a="rva">Tick all members</button><button class="sm" data-a="rvc">${del==='rvc'?'Confirm clear?':'Clear all'}</button></div></div>`};
 function makeGroups(P){
@@ -400,7 +404,7 @@ function view(){
  if(!ready)return '<p class="mu">'+(slow?'Still trying to reach the scores…':'Loading…')+'</p>';
  if(!me)return loginView();
  if(tab==='board'){
-  if(!adm()&&yr===latest()&&!(cur()&&gy(cur())===yr&&cur().h18))return '<div class="cd"><h3>Leaderboard locked</h3><p class="mu">It unlocks as soon as you submit hole 18.</p></div>';
+  if(!adm()&&!isPast(yr)&&!(cur()&&gy(cur())===yr&&cur().h18))return '<div class="cd"><h3>Leaderboard locked</h3><p class="mu">It unlocks as soon as you submit hole 18.</p></div>';
   const{f,pf,ip}=rows();
   h+='<h2>Total strokes</h2>'+(f.length?lbTable(f,'s'):'<p class="mu">Groups are ranked here once all '+H+' holes are entered.</p>');
   if(f.some(x=>x.b))h+='<p class="mu">Highlighted putts broke a tie on strokes.</p>';if(f.some(x=>x.h))h+=hon?'<p class="mu">Scores are net: strokes minus the group handicap. The Par-Group has none.</p>':'<p class="mu">Handicaps are shown but not applied: scores are gross strokes.</p>';
@@ -409,7 +413,7 @@ function view(){
  else if(tab==='score'){
   const g=cur();
   if(adm())h+='<select id="gs"><option value="">Choose a group…</option>'+groups.map(x=>`<option value="${x.id}"${x.id===gid?' selected':''}>${E(x.name)}</option>`).join('')+'</select>';
-  if(!adm()&&g&&gy(g)!==latest())return '<div class="cd"><h3>This event has finished</h3><p class="mu">Scores for '+gy(g)+' are locked. See the Leaderboard for the results.</p></div>';
+  if(!adm()&&g&&isPast(gy(g)))return '<div class="cd"><h3>This event has finished</h3><p class="mu">Scores for '+gy(g)+' are locked. See the Leaderboard for the results.</p></div>';
   if(!g)return h+'<p class="mu">'+(adm()?'Choose a group to enter scores.':'Group not found.')+'</p>';
   const t=tot(g),k=ck(),d=dc(g),need=d.reduce((a,x)=>a+Math.max(0,MIN-x.c),0),left=PAR.filter((p,i)=>p>3&&!g['h'+(i+1)]).length,
    st=(l,q)=>`<div class="lab">${l}</div><div class="step"><button data-a="d" data-k="${q}">−</button><b>${dr[q]}</b><button data-a="u" data-k="${q}">+</button></div>`;
@@ -426,8 +430,8 @@ function view(){
   h+='<h2>Groups · '+yr+'</h2>'+(note?'<p class="mu">'+E(note)+'</p>':'')+(groups.length?groups.map(gr).join(''):'<p class="mu">No groups yet.</p>')+(yr===latest()?resetUI():'')}
  return h}
 function render(){document.body.classList.toggle('lg',!me);
- const t=me?(adm()?[['board','Board'],['score','Score'],['holes','Holes'],['players','Players'],['setup','Groups'],['settings','Settings']]:[['score','Score'],['board','Leaderboard'],['holes','Holes'],['settings','Settings']]):[];
- $('#app').innerHTML=(me?`<div class="row" style="margin:0 0 10px"><span class="mu">Signed in as <b>${adm()?'Admin':E((cur()||{}).name||'')}</b></span><button class="sm" data-a="lo">Log out</button></div>`:'')+(t.length?'<div class="tabs'+(t.length>5?' t6':t.length>3?' t4':'')+'">'+t.map(([k,l])=>`<button class="${tab===k?'on':''}" data-a="t" data-k="${k}">${l}</button>`).join('')+'</div>':'')+yearBar()+view()}
+ const t=me?(adm()?[['board','Board'],['score','Score'],['holes','Holes'],['players','Players'],['setup','Groups'],['settings','Settings']]:me.r==='v'?[['board','Leaderboard'],['settings','Settings']]:[['score','Score'],['board','Leaderboard'],['holes','Holes'],['settings','Settings']]):[];
+ $('#app').innerHTML=(me?`<div class="row" style="margin:0 0 10px"><span class="mu">${me.r==='v'?'Viewing past results':'Signed in as <b>'+(adm()?'Admin':E((cur()||{}).name||''))+'</b>'}</span><button class="sm" data-a="lo">${me.r==='v'?'Back to login':'Log out'}</button></div>`:'')+(t.length?'<div class="tabs'+(t.length>5?' t6':t.length>3?' t4':'')+'">'+t.map(([k,l])=>`<button class="${tab===k?'on':''}" data-a="t" data-k="${k}">${l}</button>`).join('')+'</div>':'')+yearBar()+view()}
 function login(){
  const p=lf.p.trim();lf.p='';
  if(!lf.u||!/^\d{4}$/.test(p)){msg='Choose a username and enter your 4-digit passcode.';return render()}
@@ -479,11 +483,13 @@ document.addEventListener('click',async e=>{
   if(t==='np'){np=np.includes(h)?np.filter(x=>x!==h):[...np,h].sort((a,b)=>a-b);ld=ld.filter(x=>x!==h)}
   else{ld=ld.includes(h)?ld.filter(x=>x!==h):[...ld,h].sort((a,b)=>a-b);np=np.filter(x=>x!==h)}
   try{await J('/cn'+yr,'PUT',np.join(','),'holes/_settings');await J('/cl'+yr,'PUT',ld.join(','),'holes/_settings');stv={...(stv||{}),['cn'+yr]:np.join(','),['cl'+yr]:ld.join(',')};chm='';load()}catch(er){chm='Could not save: '+M(er)}}
+ else if(a==='evc'){const y=+D.y,o={...evs},c=(o[y]||{}).c;o[y]={d:(o[y]||{}).d||'',...(c?{}:{c:1})};try{await J('/ev','PUT',o,'holes/_settings');evs=o;evm='';await poll()}catch(er){evm='Could not save: '+M(er)}}
+ else if(a==='vw'){me={r:'v',y:+D.y};sv();tab='board';hole=1;setYear(+D.y)}
  else if(a==='yr'){setYear(+D.y)}
  else if(a==='evs'){const y=parseInt(evf.y,10),d=evf.d;
   if(!(y>=2000&&y<=2100))evm='Enter a 4-digit year.';
   else if(d&&+d.slice(0,4)!==y)evm='The date must be in '+y+'.';
-  else try{const o={...evs};o[y]={d:d||''};await J('/ev','PUT',o,'holes/_settings');evs=o;evm='';evf={y:'',d:''};setYear(y);await poll()}catch(er){evm='Could not save: '+M(er)+(/401/.test(M(er))?' (the Firebase rules need to allow /holes).':'')}}
+  else try{const o={...evs};o[y]={d:d||'',...((evs[y]||{}).c?{c:1}:{})};await J('/ev','PUT',o,'holes/_settings');evs=o;evm='';evf={y:'',d:''};setYear(y);await poll()}catch(er){evm='Could not save: '+M(er)+(/401/.test(M(er))?' (the Firebase rules need to allow /holes).':'')}}
  else if(a==='rv'){const p=pby(D.id);if(p)try{await S.pupd(p.id,{rs:rsl(p,!rsv(p))})}catch(er){msg='Could not save: '+M(er)}}
  else if(a==='rva'){try{await Promise.all(pool.filter(p=>mem(p)&&!rsv(p)).map(p=>J('/'+p.id,'PATCH',{rs:rsl(p,true)},'players')));await poll()}catch(er){msg='Could not save: '+M(er)}}
  else if(a==='rvc'){if(del==='rvc'){del=null;try{await Promise.all(pool.filter(rsv).map(p=>J('/'+p.id,'PATCH',{rs:rsl(p,false)},'players')));await poll()}catch(er){msg='Could not clear: '+M(er)}}else del='rvc'}
@@ -603,6 +609,7 @@ function apply(gs){
  const rd=ready;ready=true;allG=gs.sort((a,b)=>(a.created||0)-(b.created||0));
  
  if(me&&me.r==='g'){const g=allG.find(x=>x.id===me.id);if(!g||g.pin!==me.p){me=null;sv()}else if(first)yr=gy(g)}
+ if(me&&me.r==='v'){if(!isPast(me.y)){me=null;sv()}else if(first)yr=me.y}
  tryJoin();if(!yrList().includes(yr))yr=latest();groups=allG.filter(g=>gy(g)===yr);hon=honf();if(!groups.some(g=>g.id===gid))gid=null;if(first){first=false;load()}
  const c=cur();if(c){const v=c.rst||0;if(lr[c.id]===undefined)lr[c.id]=v;else if(v!==lr[c.id]){lr[c.id]=v;load()}}
  const t=document.activeElement&&document.activeElement.tagName;if(!rd||(t!=='INPUT'&&t!=='SELECT'))render()}
