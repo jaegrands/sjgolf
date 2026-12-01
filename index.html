@@ -2,6 +2,7 @@
 <!-- Sam Joyce Golf Day build (V1 database) - Rowville Lakes Golf Course scoring app. One file, plain JavaScript, no build step.
 Consolidated from the whole V2 development chat (27 Nov 2026).
 Updated 28 Nov 2026: the aerial scale length is typed in (any length in metres), not only 100 m or 150 m. Leaderboard tiles open hole-by-hole scorecards.
+Updated 1 Dec 2026: the Group ranking rules and Handicap settings are stored separately for each event year.
 Updated 30 Nov 2026 (past results can be opened from the login screen without a passcode; an event can be marked Completed in Settings): new Settings tab (event year, rule toggles, contest holes, light/dark mode) and a leaderboard with Total strokes and Putts tables.
 Updated 29 Nov 2026 (builder rewritten: every proposal meets the ranking rules, 2 members per group and is balanced for handicaps): events by year (2026 results are kept; add 2027 on the Groups tab), RSVP ticks on the Players tab, a random Group builder (ranking rules, 2 members per group, balanced handicaps) and a Replace / Swap panel on each group.
 DATABASE: https://sam-joyce-golf-tournament-default-rtdb.asia-southeast1.firebasedatabase.app/  (Firebase Realtime Database, REST, 5 second polling)
@@ -123,10 +124,10 @@ const RL={1:'Best',2:'Good',3:'Average',4:'Beginner'},sum=a=>a.reduce((t,x)=>t+x
  pcs=r=>r.slice().sort((a,b)=>a-b).join('-')+' = '+sum(r),
  mg=(o,s)=>{const a=s.filter(i=>!o.includes(i));return o.map(i=>s.includes(i)?i:a.shift()).concat(a).filter(Boolean)};
 const gy=g=>g.y||FIRST,yrList=()=>[...new Set([FIRST,...Object.keys(evs).map(Number).filter(Boolean),...allG.map(gy)])].sort((a,b)=>a-b),latest=()=>Math.max(...yrList()),
- honf=()=>!(stv&&stv[yr===FIRST?'hc':'hc'+yr]===0),
+ honf=()=>!(stv&&stv[yr===FIRST?'hc':'hc'+yr]===0),rrf=()=>!(stv&&stv[yr===FIRST?'rr':'rr'+yr]===0),
  evd=y=>{const d=(evs[y]||{}).d;if(!d)return '';const z=new Date(d+'T00:00:00');return isNaN(z)?d:z.toLocaleDateString('en-AU',{day:'numeric',month:'long',year:'numeric'})},
  today=()=>new Date().toISOString().slice(0,10),
- setYear=y=>{yr=y;groups=allG.filter(g=>gy(g)===y);hon=honf();if(!groups.some(g=>g.id===gid))gid=null;try{localStorage.setItem('sj1_yr',String(y))}catch(_){}xs={};bp=null;bm='';rpn=null;load()},
+ setYear=y=>{yr=y;groups=allG.filter(g=>gy(g)===y);hon=honf();rr=rrf();if(!groups.some(g=>g.id===gid))gid=null;try{localStorage.setItem('sj1_yr',String(y))}catch(_){}xs={};bp=null;bm='';rpn=null;load()},
  rsv=p=>(p.rs||[]).includes(yr),rsl=(p,on)=>{const a=(p.rs||[]).filter(x=>x!==yr);if(on)a.push(yr);a.sort();return a.length?a:null};
 const ckey=(t,h)=>t+(h===(t==='np'?10:18)?'':h),
  cl2=(k,d)=>{const v=stv&&stv[k+yr];return v==null?d:String(v).split(',').filter(Boolean).map(Number).filter(n=>n>=1&&n<=H)},
@@ -266,10 +267,10 @@ aeEl.addEventListener('touchstart',e=>{const t=e.touches[0];if(e.touches.length=
 aeEl.addEventListener('touchmove',e=>{if(aeDr||aePan){e.preventDefault();const t=e.touches[0];if(t)aeMv(t.clientX,t.clientY)}},{passive:false});
 aeEl.addEventListener('touchend',e=>{if(aeDr||aePan){e.preventDefault();const t=e.changedTouches[0];aeEnd(t.clientX,t.clientY,true)}},{passive:false});
 aeEl.addEventListener('touchcancel',e=>{if(aeDr||aePan){const t=e.changedTouches[0];aeEnd(t.clientX,t.clientY,false)}});
-let rr=true;try{rr=localStorage.getItem('sj1_rr')!=='0'}catch(_){}
+let rr=true,rrm='';
 let hon=true,hcm='';
-const hcCard=()=>`<div class="cd"><h3>Handicap</h3><p class="mu">${hon?'On: groups with a higher total ranking than the Par-Group get a stroke allowance, and the leaderboard ranks on net scores.':'Off: handicaps and the Par-Group are still shown, but not applied. The leaderboard ranks on gross strokes.'}</p><div class="drv"><button class="chip${hon?' on':''}" data-a="hc1">On</button><button class="chip${hon?'':' on'}" data-a="hc0">Off</button></div><p class="err">${E(hcm)}</p></div>`;
-const rrCard=()=>`<div class="cd"><h3>Group ranking rules</h3><p class="mu">${rr?'On: one 1 per group, a 1 needs a 4, no two 2s with a 1, at most two 2s per group, and at least 2 members.':'Off: any mix of rankings and members is allowed. The group size (3 or 4) still applies.'}</p><div class="drv"><button class="chip${rr?' on':''}" data-a="rr1">On</button><button class="chip${rr?'':' on'}" data-a="rr0">Off</button></div></div>`;
+const hcCard=()=>`<div class="cd"><h3>Handicap · ${yr}</h3><p class="mu">${hon?'On: groups with a higher total ranking than the Par-Group get a stroke allowance, and the leaderboard ranks on net scores.':'Off: handicaps and the Par-Group are still shown, but not applied. The leaderboard ranks on gross strokes.'}</p><div class="drv"><button class="chip${hon?' on':''}" data-a="hc1">On</button><button class="chip${hon?'':' on'}" data-a="hc0">Off</button></div><p class="err">${E(hcm)}</p></div>`;
+const rrCard=()=>`<div class="cd"><h3>Group ranking rules · ${yr}</h3><p class="mu">${rr?'On: one 1 per group, a 1 needs a 4, no two 2s with a 1, at most two 2s per group, and at least 2 members.':'Off: any mix of rankings and members is allowed. The group size (3 or 4) still applies.'}</p><div class="drv"><button class="chip${rr?' on':''}" data-a="rr1">On</button><button class="chip${rr?'':' on'}" data-a="rr0">Off</button></div><p class="err">${E(rrm)}</p></div>`;
 const mb2=(m,w)=>`<div class="drv">${[[1,'Member'],[0,'Guest']].map(([k,l])=>`<button class="chip${m===k?' on':''}" data-a="pm" data-w="${w}" data-m="${k}">${l}</button>`).join('')}</div>`;
 const playersUI=()=>{lx().catch(()=>{});const pl=p=>{const g=pg(p.id);return p.id===we?`<div class="cd"><h3>Previous wins: ${E(p.name)}</h3><input id="wv" inputmode="numeric" placeholder="Years won, e.g. 2019, 2022" value="${E(wv)}"><button class="go" data-a="ws">Save</button><button class="sm" data-a="wc" style="margin-top:10px">Cancel</button><p class="err">${E(msg)}</p></div>`:p.id===pe?`<div class="cd"><h3>Edit player</h3><input id="pen" placeholder="Player name" value="${E(pef.n)}">${rk4(pef.r,'e')}<div class="lab">Membership</div>${mb2(pef.m,'e')}<button class="go" data-a="ps">Save changes</button><button class="sm" data-a="pc" style="margin-top:10px">Cancel</button><p class="err">${E(msg)}</p></div>`:`<div class="cd row"><div><b>${E(p.name)}</b><div class="mu">${p.rank} · ${RL[p.rank]} · ${mem(p)?'Member':'Guest'} · ${g?'In '+E(g.name):'Unassigned'}</div><div style="margin-top:6px"><button class="chip${rsv(p)?' on':''}" data-a="rv" data-id="${p.id}">${rsv(p)?'RSVP’d ✓':'RSVP'}</button></div>${(p.wins||[]).length?`<div style="margin-top:6px">${tro(p.wins)}</div>`:''}</div><div class="drv">${g?'':`<button class="sm" data-a="pe" data-id="${p.id}">Edit</button><button class="sm" data-a="px" data-id="${p.id}">${del===p.id?'Confirm?':'Delete'}</button>`}<button class="sm" data-a="wo" data-id="${p.id}">🏆</button></div></div>`};
  return rsvCard()+`<div class="cd"><h3>Add a player</h3><input id="pn" placeholder="Player name" value="${E(pf.n)}"><div class="lab">Ranking</div>${rk4(pf.r,'a')}<div class="lab">Membership</div>${mb2(pf.m,'a')}<p class="mu">1 Best: regularly plays golf or has a GA handicap. 2 Good: plays infrequently but knows the game. 3 Average: plays annually. 4 Beginner: new to golf or to a comp. ${rr?'Each group needs at least 2 members. ':''}Guests (non-members) are not eligible to have their name on the trophy.</p><button class="go" data-a="pa">Add player</button><p class="err">${E(msg)}</p></div>${uploadCard()}<h2>Players (${pool.length})</h2><p class="mu">By ranking: ${[1,2,3,4].map(k=>k+' = '+pool.filter(p=>p.rank===k).length).join(' · ')} · Members ${pool.filter(mem).length} · Guests ${pool.filter(p=>!mem(p)).length}. Players in a group are locked: remove them from the group to edit or delete.</p>`+(pool.length?pool.map(pl).join(''):'<p class="mu">No players yet.</p>')+impCard()};
@@ -553,8 +554,8 @@ document.addEventListener('click',async e=>{
   else if(a==='wc'){we=null;msg=''}
   else if(a==='ws'){const ys=[...new Set((wv.match(/\d{4}/g)||[]).map(Number).filter(y=>y>=1900&&y<=2100))].sort((a,b)=>a-b),g=pg(we);
    try{await S.pupd(we,{wins:ys.length?ys:null});if(g&&g.pids)await S.upd(g.id,{wn:g.pids.map(i=>i===we?ys.join(','):wy(pby(i)||{}))});we=null;msg=''}catch(er){msg='Could not save: '+M(er)}}
-  else if(a==='hc1'||a==='hc0'){const v=a==='hc1';hcm='';try{await J('/'+(yr===FIRST?'hc':'hc'+yr),'PUT',v?1:0,'holes/_settings');hon=v}catch(er){hcm='Could not save the setting: '+M(er)+(/401/.test(M(er))?' (the Firebase rules need to allow /holes).':'')}}
-  else if(a==='rr1'||a==='rr0'){rr=a==='rr1';try{localStorage.setItem('sj1_rr',rr?'1':'0')}catch(_){}}
+  else if(a==='hc1'||a==='hc0'){const v=a==='hc1';hcm='';try{await J('/'+(yr===FIRST?'hc':'hc'+yr),'PUT',v?1:0,'holes/_settings');hon=v;stv={...(stv||{}),[yr===FIRST?'hc':'hc'+yr]:v?1:0}}catch(er){hcm='Could not save the setting: '+M(er)+(/401/.test(M(er))?' (the Firebase rules need to allow /holes).':'')}}
+  else if(a==='rr1'||a==='rr0'){const v=a==='rr1',k=yr===FIRST?'rr':'rr'+yr;try{await J('/'+k,'PUT',v?1:0,'holes/_settings');rr=v;stv={...(stv||{}),[k]:v?1:0};rrm=''}catch(er){rrm='Could not save the setting: '+M(er)+(/401/.test(M(er))?' (the Firebase rules need to allow /holes).':'')}}
   else if(a==='ova'||a==='ove'){aeOpen(+D.n,a==='ove'?'edit':'view');return}
   else if(a==='hh'){hv=+D.n}
   else if(a==='tpl'){upm='';tpl()}
@@ -610,7 +611,7 @@ function apply(gs){
  
  if(me&&me.r==='g'){const g=allG.find(x=>x.id===me.id);if(!g||g.pin!==me.p){me=null;sv()}else if(first)yr=gy(g)}
  if(me&&me.r==='v'){if(!isPast(me.y)){me=null;sv()}else if(first)yr=me.y}
- tryJoin();if(!yrList().includes(yr))yr=latest();groups=allG.filter(g=>gy(g)===yr);hon=honf();if(!groups.some(g=>g.id===gid))gid=null;if(first){first=false;load()}
+ tryJoin();if(!yrList().includes(yr))yr=latest();groups=allG.filter(g=>gy(g)===yr);hon=honf();rr=rrf();if(!groups.some(g=>g.id===gid))gid=null;if(first){first=false;load()}
  const c=cur();if(c){const v=c.rst||0;if(lr[c.id]===undefined)lr[c.id]=v;else if(v!==lr[c.id]){lr[c.id]=v;load()}}
  const t=document.activeElement&&document.activeElement.tagName;if(!rd||(t!=='INPUT'&&t!=='SELECT'))render()}
 async function poll(){try{const [v,st]=await Promise.all([J('','GET'),J('','GET',undefined,'holes/_settings').catch(()=>undefined)]);let pv;if(adm())try{pv=await J('','GET',undefined,'players')}catch(_){}const s=JSON.stringify([v,pv,st]);if(s!==last||!ready){last=s;if(st!==undefined){stv=st;evs=(st&&st.ev)||{}}if(pv!==undefined)pool=Object.entries(pv||{}).map(([id,p])=>({id,...p})).sort((a,b)=>(a.created||0)-(b.created||0));apply(Object.entries(v||{}).map(([id,g])=>({id,...g})))}}catch(x){if(!ready){slow=true;render()}}}
