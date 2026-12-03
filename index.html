@@ -2,6 +2,7 @@
 <!-- Sam Joyce Golf Day build (V1 database) - Rowville Lakes Golf Course scoring app. One file, plain JavaScript, no build step.
 Consolidated from the whole V2 development chat (27 Nov 2026).
 Updated 28 Nov 2026: the aerial scale length is typed in (any length in metres), not only 100 m or 150 m. Leaderboard tiles open hole-by-hole scorecards.
+Updated 2 Dec 2026: the login screen has Log in, Rules and past Results tabs (public, no passcode): the rules, ranking system, randomiser and app guide, plus past leaderboards.
 Updated 1 Dec 2026: the Group ranking rules and Handicap settings are stored separately for each event year.
 Updated 30 Nov 2026 (past results can be opened from the login screen without a passcode; an event can be marked Completed in Settings): new Settings tab (event year, rule toggles, contest holes, light/dark mode) and a leaderboard with Total strokes and Putts tables.
 Updated 29 Nov 2026 (builder rewritten: every proposal meets the ranking rules, 2 members per group and is balanced for handicaps): events by year (2026 results are kept; add 2027 on the Groups tab), RSVP ticks on the Players tab, a random Group builder (ranking rules, 2 members per group, balanced handicaps) and a Replace / Swap panel on each group.
@@ -9,8 +10,8 @@ DATABASE: https://sam-joyce-golf-tournament-default-rtdb.asia-southeast1.firebas
   Rules to publish: groups, players and holes each need ".read": true and ".write": true.
   /groups  name, players[], pids[], rk[] ranks, mb[] member flags, wn[] previous-win years, pin, h1..h18, np, ld
   /players player pool: name, rank 1-4, member true/false, wins[] (years won)
-  /holes   /holes/<n> = aerial image + tee box and green shapes + scale; /holes/_settings/hc = shared Handicap on/off
-BROWSER STORAGE KEYS: sj1_sj, sj1_gid, sj1_gtee, sj1_rr  (login, selected group, GPS tee mark, ranking-rules toggle)
+  /holes   /holes/<n> = aerial image + tee box and green shapes + scale; /holes/_settings holds shared settings: hc (and hc2027...) = Handicap on/off per year, rr (and rr2027...) = Group ranking rules on/off per year, ev = events (year, date, completed), cn/cl + year = Nearest-pin / Longest-drive holes
+BROWSER STORAGE KEYS: sj1_sj, sj1_gid, sj1_gtee, sj1_yr, sj1_theme  (login, selected group, GPS tee mark, selected year, light/dark choice)
 FEATURES
   Login: group dropdown + 4-digit passcode. Admin creates/edits/deletes groups, sets passcodes, sends invitation links, scores any group, resets scores.
   Scoring: shots, putts, whose drive (par 4s and 5s, minimum 2 each), men's par 69 card, all distances in metres.
@@ -82,6 +83,7 @@ select,input{width:100%;box-sizing:border-box;padding:12px;margin:6px 0;border:1
 .lbt td.shw .cd{border:0;background:transparent;margin:0;padding:6px 0 10px}
 .lbt-w{overflow-x:auto}.lbt{table-layout:fixed}.lbt th:nth-child(1){width:34px}.lbt th:nth-child(n+3){width:52px}
 .lbt td.gn{overflow-wrap:anywhere}.lbt .pws{margin-top:4px}.lbt .pw{flex-wrap:wrap;max-width:100%;gap:2px 6px}.lbt .tro{flex-wrap:wrap;row-gap:2px;max-width:100%}
+.rl{margin:0;padding-left:20px}.rl li{margin:6px 0}.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.g2 .cd{margin:0}
 </style></head>
 <body><svg class="bg" aria-hidden="true"><defs>
 <symbol id="bl" viewBox="0 0 32 32"><circle fill="#fff" stroke="currentColor" stroke-width="2" cx="16" cy="16" r="14"/><g fill="currentColor"><circle cx="11" cy="12" r="1.7"/><circle cx="17" cy="9" r="1.7"/><circle cx="22" cy="14" r="1.7"/><circle cx="14" cy="17" r="1.7"/><circle cx="20" cy="21" r="1.7"/><circle cx="10" cy="22" r="1.7"/></g></symbol>
@@ -106,7 +108,7 @@ const H=18,MIN=2,AH='b3b1sk',PAR=[4,4,5,4,4,3,4,3,4,3,4,4,3,4,4,4,4,4];
 const hh=s=>{let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return(h>>>0).toString(36)};
 const $=s=>document.querySelector(s),E=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),M=er=>er.message||'try again';
 let groups=[],me=null,tab='score',gid=null,hole=1,dr={s:4,p:2,d:null},cx={p:null,d:''},form={n:'',s:['','','',''],c:''},ef={n:'',s:['','','',''],c:''},ed=null,pool=[],pf={n:'',r:0},pe=null,pef={n:'',r:0},im='',we=null,wv='',upl=null,upm='',hv=0,lf={u:'',p:''},msg='',del=null,busy=false,ready=false,slow=false,first=true,last,note='',jn=null,gp={tee:null,msg:'',busy:false},rsc=false,rmsg='',lr={};
-let theme='',chm='',allG=[],yr=0,evs={},stv=null,bp=null,bm='',evf={y:'',d:''},evm='',rpn=null,FIRST=2026;
+let theme='',chm='',allG=[],yr=0,evs={},stv=null,bp=null,bm='',evf={y:'',d:''},evm='',rpn=null,FIRST=2026,lt='login',py=0;
 try{me=JSON.parse(localStorage.getItem('sj1_sj'))}catch(_){}
 try{gid=localStorage.getItem('sj1_gid')||null}catch(_){}
 try{yr=+localStorage.getItem('sj1_yr')||0}catch(_){}
@@ -136,6 +138,7 @@ const ckey=(t,h)=>t+(h===(t==='np'?10:18)?'':h),
  cNp=()=>cl2('cn',[10]),cLd=()=>cl2('cl',[18]),
  cCount=g=>Object.keys(g).filter(k=>/^(np|ld)\d*$/.test(k)&&g[k]).length,hasC=g=>cCount(g)>0;
 const isPast=y=>y<latest()||!!(evs[y]&&evs[y].c),pastYears=()=>yrList().filter(y=>isPast(y)&&allG.some(g=>gy(g)===y)).reverse();
+const withYear=(y,f)=>{const o=[yr,groups,hon,rr];yr=y;groups=allG.filter(g=>gy(g)===y);hon=honf();rr=rrf();try{return f()}finally{[yr,groups,hon,rr]=o}};
 const viable=(S,P)=>{const cn={};P.forEach(p=>{const k=p.rank+(mem(p)?'m':'g');cn[k]=(cn[k]||0)+1});
  const ks=Object.keys(cn),f=(r,m,i)=>{if(r.length>=3&&!chk(r,m))return true;if(r.length>=4)return false;
   for(let j=i;j<ks.length;j++){const k=ks[j];if(cn[k]>0){cn[k]--;const ok=f(r.concat(+k[0]),m+(k[1]==='m'?1:0),j);cn[k]++;if(ok)return true}}return false};
@@ -319,7 +322,7 @@ const rpPanel=g=>{
  return `<div class="cd"><h3>Replace ${E(old)}${mb[i]?'':' (Guest)'}</h3><p class="mu">Choose a replacement for ${E(g.name)}. Players who would break the group rules are greyed out with the reason.</p><div class="lab">Available players (not in a group)</div>${av.length?av.map(c=>row(c,'rpa',fit(c),'')).join(''):'<p class="mu">No players are available. Add one on the Players tab.</p>'}${sw.length?`<div class="lab">Swap with a player in another group</div>${sw.join('')}`:''}${g.players.length===4?`<div class="lab">Or play with three</div>${sc?'<p class="mu">Scores are already entered, so the group size cannot change.</p>':`<button class="sm" data-a="rpr"${r3?' disabled':''}>Remove ${E(old)} (group of 3)</button>${r3?`<div class="err" style="font-size:13px">${E(r3)}</div>`:''}`}`:''}<p class="err">${E(msg)}</p><button class="sm" data-a="rpx" style="margin-top:10px">Close</button></div>`};
 const gr=g=>gr0(g)+(rpn&&rpn.g===g.id&&g.id!==ed&&g.pids&&g.rk&&g.mb?rpPanel(g):'');
 const pastCard=()=>{const ys=pastYears();return ys.length?`<div class="cd"><h3>Past results</h3><p class="mu">Look back at completed events. No passcode is needed.</p><div class="drv">${ys.map(y=>`<button class="chip" data-a="vw" data-y="${y}">${y}${evd(y)?' · '+E(evd(y)):''}</button>`).join('')}</div></div>`:''};
-const loginView=()=>pastCard()+`<div class="cd"><h3>Log in</h3><div class="lab">Username</div><select id="lu"><option value="">Choose your group…</option><option value="admin"${lf.u==='admin'?' selected':''}>Admin</option>${allG.filter(g=>gy(g)===latest()&&!isPast(latest())).map(g=>`<option value="${g.id}"${lf.u===g.id?' selected':''}>${E(g.name)}</option>`).join('')}</select><div class="lab">Passcode</div><input id="lp" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4-digit passcode" value="${E(lf.p)}"><button class="go" data-a="login">Log in</button><p class="err">${E(msg)}</p></div>`;
+const loginForm=()=>`<div class="cd"><h3>Log in</h3><div class="lab">Username</div><select id="lu"><option value="">Choose your group…</option><option value="admin"${lf.u==='admin'?' selected':''}>Admin</option>${allG.filter(g=>gy(g)===latest()&&!isPast(latest())).map(g=>`<option value="${g.id}"${lf.u===g.id?' selected':''}>${E(g.name)}</option>`).join('')}</select><div class="lab">Passcode</div><input id="lp" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4-digit passcode" value="${E(lf.p)}"><button class="go" data-a="login">Log in</button><p class="err">${E(msg)}</p></div>`;
 const resetUI=()=>{
  const sc=groups.reduce((n,g)=>n+hs(g).length,0),ce=groups.reduce((n,g)=>n+cCount(g),0),lt=Math.max(0,...groups.map(g=>g.rst||0));
  return `<h2>Reset</h2><div class="cd"><h3>Reset for the competition</h3><p class="mu">Erases every hole score, putt count, driver and contest entry for all groups. Groups, players and passcodes are kept, so invitations still work.</p>`+
@@ -402,17 +405,35 @@ const contestCard=()=>{const np=cNp(),ld=cLd(),r=Array.from({length:H},(_,i)=>i+
  chip=(t,h,on)=>`<button class="chip pcb${on?' on':''}" data-a="ch" data-t="${t}" data-n="${h}" title="Par ${PAR[h-1]}">${h}</button>`;
  return `<div class="cd"><h3>Contest holes for ${yr}</h3><p class="mu">Choose the holes for each contest. Par 3s are holes ${p3}. A hole can only be in one contest.</p><div class="lab">Nearest the pin</div><div class="drv">${r.map(h=>chip('np',h,np.includes(h))).join('')}</div><div class="lab">Longest drive</div><div class="drv">${r.map(h=>chip('ld',h,ld.includes(h))).join('')}</div><p class="err">${E(chm)}</p></div>`};
 const settingsUI=()=>(adm()?evCard()+rrCard()+hcCard()+contestCard():'')+dispCard();
+const boardBody=()=>{let h='';const{f,pf,ip}=rows();
+  h+='<h2>Total strokes</h2>'+(f.length?lbTable(f,'s'):'<p class="mu">Groups are ranked here once all '+H+' holes are entered.</p>');
+  if(f.some(x=>x.b))h+='<p class="mu">Highlighted putts broke a tie on strokes.</p>';if(f.some(x=>x.h))h+=hon?'<p class="mu">Scores are net: strokes minus the group handicap. The Par-Group has none.</p>':'<p class="mu">Handicaps are shown but not applied: scores are gross strokes.</p>';
+  if(f.length)h+='<h2>Putts</h2>'+lbTable(pf,'p')+'<p class="mu">A second competition: the fewest putts wins. Groups on the same number of putts share the place.</p>';h+=cSection();
+  if(ip.length)h+='<h2>Still playing</h2>'+ip.map(x=>card(x,0)).join('');return h};
+const ltabs=()=>{const y=pastYears();return [['login','Log in'],['rules','Rules'],...(y.length?[['results',y.length===1?y[0]+' Results':'Past results']]:[])]},ltab=()=>ltabs().some(x=>x[0]===lt)?lt:'login';
+const loginView=()=>`<div class="tabs">${ltabs().map(([a,l])=>`<button class="${ltab()===a?'on':''}" data-a="lt" data-k="${a}">${l}</button>`).join('')}</div>`+(ltab()==='rules'?rulesView():ltab()==='results'?resultsView():loginForm());
+const resultsView=()=>{const ys=pastYears(),y=ys.includes(py)?py:ys[0];
+ return (ys.length>1?`<div class="drv" style="margin:10px 0 4px">${ys.map(x=>`<button class="chip${x===y?' on':''}" data-a="py" data-y="${x}">${x}</button>`).join('')}</div>`:'')+`<p class="mu" style="margin:${ys.length>1?'0':'10px'} 0 6px">${[E(evd(y)),'Completed'].filter(Boolean).join(' · ')}</p>`+withYear(y,boardBody)};
+const rulesView=()=>{
+ const y=latest(),dt=(evs[y]||{}).d,when=dt?new Date(dt+'T00:00:00').toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):'',
+  st=withYear(y,()=>({np:cNp(),ld:cLd(),rr,hon})),hl=a=>(a.length>1?'holes ':'hole ')+a.join(', '),
+  cont=[st.np.length?'nearest the pin on '+hl(st.np):'',st.ld.length?'longest drive on '+hl(st.ld):''].filter(Boolean).join(' and '),
+  li=a=>a.map(x=>`<li>${x}</li>`).join(''),py2=pastYears();
+ return `<h2>Rules for ${y}</h2><p class="mu" style="margin:0 0 8px">${E(when||'Rowville Lakes Golf Course')}. These rules apply to this year’s event and moving forward.</p>`+
+ `<div class="cd"><ol class="rl">${li(['<b>Groups.</b> Groups of 4, or 3 only where the numbers need it, drawn by the app’s randomiser.','<b>Scoring.</b> One scorer per group enters total shots (including putts), putts and whose drive was used after each hole.','<b>Drives.</b> On par 4s and 5s, record whose drive you used. Every player needs at least '+MIN+' drives. Par 3s don’t count.','<b>The course.</b> 18 holes at Rowville Lakes Golf Course (par 69).','<b>Contests.</b> '+(cont?cont.charAt(0).toUpperCase()+cont.slice(1)+', each entered with the player and distance.':'Contest holes are set by the organiser.'),'<b>Results.</b> Groups are ranked on total strokes, after handicap when it is applied. Level scores go to fewer putts, and a second table ranks groups on fewest putts.','<b>Leaderboard.</b> A group sees the leaderboard once it has submitted its hole 18 score.','<b>Trophy.</b> Members of the winning group earn their name on the trophy. Guests aren’t eligible.'])}</ol></div>`+
+ `<h2>The ranking system</h2><p class="mu" style="margin:0 0 8px">Every player is given a ranking from 1 to 4 before the draw.</p><div class="g2">${[['1 · Best','Plays regularly or holds a GA handicap.'],['2 · Good','Plays infrequently but knows the game.'],['3 · Average','Plays about once a year.'],['4 · Beginner','New to golf or to a competition.']].map(([a,b])=>`<div class="cd"><b style="color:var(--ac)">${a}</b><div class="mu">${b}</div></div>`).join('')}</div>`+
+ `<div class="cd"><h3>Group rules</h3><ul class="rl">${li(['Only one 1 per group.','A group with a 1 must also have a 4.','A 1 cannot play with two 2s.','No more than two 2s per group.','At least two Members per group.'])}</ul><p class="mu" style="margin:8px 0 0">Examples: 1-2-3-4 ✓ · 2-2-3-3 ✓ · 1-2-2-4 ✗</p></div>`+
+ `<div class="cd"><h3>Group total and handicap</h3><p style="margin:0">A group’s total is its players’ rankings added together (1-2-3-4 = 10). The lowest total is the Par-Group and gets no handicap. Every other group gets one stroke per point above it, so a 10 against an 8 gets 2 strokes. A group of 3 has a lower total (2-2-3 = 7) and is often the Par-Group.</p><p class="mu" style="margin:8px 0 0">For ${y}: group ranking rules ${st.rr?'On':'Off'} · handicap ${st.hon?'On':'Off'}. The organiser can switch each on or off for an event.</p></div>`+
+ `<h2>How the groups are drawn</h2><div class="cd"><ol class="rl">${li(['<b>RSVP.</b> The organiser ticks every Member and Guest who has RSVP’d for the day.','<b>Draw.</b> The randomiser shuffles the RSVP’d players into groups of 4, or 3 only where needed.','<b>Rules.</b> Every group meets the ranking rules and has at least 2 Members. A draw that cannot is never shown.','<b>Balance.</b> Of the valid draws it keeps the one with the most even group totals, so handicaps stay small.','<b>Review.</b> The organiser checks each group’s total and handicap, can draw again, then applies the groups.','<b>Invite.</b> Each group gets a 4-digit passcode and an invitation link. Late drop-outs are replaced or swapped, with the rules re-checked.'])}</ol></div>`+
+ `<h2>Using the app</h2><div class="cd"><ul class="rl">${li(['<b>Join.</b> Tap your invitation link, or pick your group and enter your 4-digit passcode.','<b>Score a hole.</b> Choose the hole, enter Total Shots (Including Putts) and How many putts?, then save. Saved holes can be updated.','<b>Whose drive?</b> On par 4s and 5s, pick whose drive you used before saving. Counters show each player’s drives against the '+MIN+' needed.','<b>Hole guide.</b> Where an aerial image has been added, open it full screen and tap anywhere to see distances to the green and tee box.','<b>Nearest the pin.</b> Pick the player, then type the distance or use Measure with camera, a photo of the ball and hole from above.','<b>Longest drive.</b> Pick the player, then use Mark tee box and Mark ball (GPS) or type the distance in metres.','<b>Leaderboard.</b> Opens once you submit hole 18. Tap any group to see its scorecard.','<b>Past years.</b> Look back at earlier results and scorecards from the Leaderboard or the login page.'])}</ul></div>`+
+ (py2.length?`<button class="go" data-a="lt" data-k="results">See ${py2.length===1?py2[0]:'past'} results</button>`:'')};
 function view(){
  let h='';
  if(!ready)return '<p class="mu">'+(slow?'Still trying to reach the scores…':'Loading…')+'</p>';
  if(!me)return loginView();
  if(tab==='board'){
   if(!adm()&&!isPast(yr)&&!(cur()&&gy(cur())===yr&&cur().h18))return '<div class="cd"><h3>Leaderboard locked</h3><p class="mu">It unlocks as soon as you submit hole 18.</p></div>';
-  const{f,pf,ip}=rows();
-  h+='<h2>Total strokes</h2>'+(f.length?lbTable(f,'s'):'<p class="mu">Groups are ranked here once all '+H+' holes are entered.</p>');
-  if(f.some(x=>x.b))h+='<p class="mu">Highlighted putts broke a tie on strokes.</p>';if(f.some(x=>x.h))h+=hon?'<p class="mu">Scores are net: strokes minus the group handicap. The Par-Group has none.</p>':'<p class="mu">Handicaps are shown but not applied: scores are gross strokes.</p>';
-  if(f.length)h+='<h2>Putts</h2>'+lbTable(pf,'p')+'<p class="mu">A second competition: the fewest putts wins. Groups on the same number of putts share the place.</p>';h+=cSection();
-  if(ip.length)h+='<h2>Still playing</h2>'+ip.map(x=>card(x,0)).join('')}
+  h+=boardBody()}
  else if(tab==='score'){
   const g=cur();
   if(adm())h+='<select id="gs"><option value="">Choose a group…</option>'+groups.map(x=>`<option value="${x.id}"${x.id===gid?' selected':''}>${E(x.name)}</option>`).join('')+'</select>';
@@ -432,7 +453,7 @@ function view(){
    h+=bldUI();h+=`<div class="cd"><h3>Add a group</h3><input id="gn" placeholder="Group name" value="${E(form.n)}">${pick(form.s,'sa','')}<input id="gc" inputmode="numeric" maxlength="4" placeholder="4-digit passcode" value="${E(form.c)}"><button class="go" data-a="add">Add group</button><p class="err">${E(msg)}</p></div>`;
   h+='<h2>Groups · '+yr+'</h2>'+(note?'<p class="mu">'+E(note)+'</p>':'')+(groups.length?groups.map(gr).join(''):'<p class="mu">No groups yet.</p>')+(yr===latest()?resetUI():'')}
  return h}
-function render(){document.body.classList.toggle('lg',!me);
+function render(){document.body.classList.toggle('lg',!me&&ltab()==='login');
  const t=me?(adm()?[['board','Board'],['score','Score'],['holes','Holes'],['players','Players'],['setup','Groups'],['settings','Settings']]:me.r==='v'?[['board','Leaderboard'],['settings','Settings']]:[['score','Score'],['board','Leaderboard'],['holes','Holes'],['settings','Settings']]):[];
  $('#app').innerHTML=(me?`<div class="row" style="margin:0 0 10px"><span class="mu">${me.r==='v'?'Viewing past results':'Signed in as <b>'+(adm()?'Admin':E((cur()||{}).name||''))+'</b>'}</span><button class="sm" data-a="lo">${me.r==='v'?'Back to login':'Log out'}</button></div>`:'')+(t.length?'<div class="tabs'+(t.length>5?' t6':t.length>3?' t4':'')+'">'+t.map(([k,l])=>`<button class="${tab===k?'on':''}" data-a="t" data-k="${k}">${l}</button>`).join('')+'</div>':'')+yearBar()+view()}
 function login(){
@@ -456,7 +477,7 @@ function tryJoin(){if(!jn)return;const g=allG.find(x=>x.id===jn.id);
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,D=b.dataset;if(a!=='iv')note='';if(!/^rs/.test(a))rsc=false;if(a==='t')rmsg='';if(a==='t'&&D.k==='holes')hv=0;
  if(a==='t'){tab=D.k;msg='';del=null}
- else if(a==='lo'){me=null;sv();msg='';tab='score'}
+ else if(a==='lo'){me=null;sv();msg='';tab='score';lt='login'}
  else if(a==='xc'){const k=(D.t||'')+D.id;xs[k]=!xs[k]}
  else if(a==='login')return login();
  else if(a==='h'){hole=+D.n;load();msg='';gp.msg=''}
@@ -487,6 +508,8 @@ document.addEventListener('click',async e=>{
   else{ld=ld.includes(h)?ld.filter(x=>x!==h):[...ld,h].sort((a,b)=>a-b);np=np.filter(x=>x!==h)}
   try{await J('/cn'+yr,'PUT',np.join(','),'holes/_settings');await J('/cl'+yr,'PUT',ld.join(','),'holes/_settings');stv={...(stv||{}),['cn'+yr]:np.join(','),['cl'+yr]:ld.join(',')};chm='';load()}catch(er){chm='Could not save: '+M(er)}}
  else if(a==='evc'){const y=+D.y,o={...evs},c=(o[y]||{}).c;o[y]={d:(o[y]||{}).d||'',...(c?{}:{c:1})};try{await J('/ev','PUT',o,'holes/_settings');evs=o;evm='';await poll()}catch(er){evm='Could not save: '+M(er)}}
+ else if(a==='lt'){lt=D.k;msg=''}
+ else if(a==='py'){py=+D.y}
  else if(a==='vw'){me={r:'v',y:+D.y};sv();tab='board';hole=1;setYear(+D.y)}
  else if(a==='yr'){setYear(+D.y)}
  else if(a==='evs'){const y=parseInt(evf.y,10),d=evf.d;
